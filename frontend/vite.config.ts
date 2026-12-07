@@ -57,7 +57,9 @@ export default defineConfig({
           if (/[\\/]node_modules[\\/](react|react-dom|scheduler|wouter)[\\/]/.test(id)) return "react";
           if (id.includes("@radix-ui")) return "radix";
           if (id.includes("@trpc") || id.includes("@tanstack") || id.includes("superjson")) return "data";
-          if (id.includes("recharts") || id.includes("d3-")) return "charts";
+          // recharts is NOT split out: its helper packages stay in the main file, and a separate
+          // "charts" file made the two files load each other in a loop → blank page
+          // ("Cannot access 'T' before initialization") in the production build.
           if (id.includes("lucide-react")) return "icons";
           return undefined;
         },
