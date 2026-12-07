@@ -14,6 +14,7 @@ import { BarChart3, Bell, Boxes, CalendarDays, Camera, ChevronDown, ChevronRight
 import { ChangeEvent, FormEvent, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { DeliveryTeamPanel } from "@/components/admin/DeliveryTeamPanel";
+import { AdminReportsPanel as AdminDashboardReports, ShopSalesReportPanel } from "@/components/admin/ReportsPanel";
 import { ProductPhotoPicker } from "@/components/ProductPhotoPicker";
 import { parseProductImages } from "@shared/product-images";
 import { Link, useLocation } from "wouter";
@@ -93,8 +94,10 @@ export default function OperationsPortal() {
       {(kind === "shop_owner" || kind === "admin") && <ServiceHistoryPanel rows={(serviceRequests.data || []) as ServiceHistoryRow[]} updating={updateServiceRequest.isPending} onUpdate={(requestId, status) => updateServiceRequest.mutate({ requestId, status })} />}
       {kind === "admin" && <RoadmapReadinessPanel />}
       {kind === "admin" && <AdminSnapshot dashboard={dashboard.data} people={users.data?.length || 0} announcement={announcement} setAnnouncement={setAnnouncement} onSend={() => broadcast.mutate({ title: "HariCart update", body: announcement, audience: "all" })} sending={broadcast.isPending} />}
+      {kind === "admin" && <AdminDashboardReports />}
+      {kind === "shop_owner" && <ShopSalesReportPanel />}
       {kind === "admin" && <DeliveryTeamPanel />}
-      {kind === "admin" && <><AdminControlPanel /><AdminCommercePanel /><AdminInvitePanel /><AdminReportsPanel /><AdminAdvancedPanel /></>}
+      {kind === "admin" && <><AdminControlPanel /><AdminCommercePanel /><AdminInvitePanel /><AdminAdvancedPanel /></>}
       {(kind === "shop_owner" || kind === "admin") && <section className="mt-6 grid gap-6 lg:grid-cols-2"><ProductCreator shops={(adminShops.data || []) as Shop[]} isAdmin={kind === "admin"} creating={createProduct.isPending} onCreate={payload => createProduct.mutateAsync(payload)} /><InventoryPanel products={products} isAdmin={kind === "admin"} /></section>}
       <section className="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"><Metric icon={kind === "delivery_boy" ? Truck : ClipboardList} label={kind === "delivery_boy" ? "Assigned drop-offs" : "Orders to action"} value={String((orders.data || []).filter(order => order.status !== "delivered").length)} /><Metric icon={PackageCheck} label="Lifecycle" value="Live" /><Metric icon={Bell} label="Unread updates" value={String(unread)} /><Metric icon={kind === "admin" ? BarChart3 : Boxes} label={kind === "admin" ? "People managed" : "Inventory"} value={kind === "admin" ? String(users.data?.length || 0) : "Scoped"} /></section>
       <section className="mt-6 grid gap-6 lg:grid-cols-[1.15fr_.85fr]"><OrderQueue orders={(orders.data || []) as Order[]} role={user?.role === "admin" ? "admin" : kind} advancing={advance.isPending} collectingPayment={recordPayment.isPending} cancelling={cancelOrder.isPending} markingStock={markOutOfStock.isPending} showView={kind === "admin"} onView={setSelectedOrderId} onAdvance={(orderId, status) => advance.mutate({ orderId, status })} onCollectPayment={orderId => recordPayment.mutate({ orderId, status: "paid", providerReference: "collected-by-operations" })} onCancel={(orderId, reason) => cancelOrder.mutate({ orderId, reason })} onOutOfStock={(orderId, orderItemId, title) => { if (window.confirm(`Mark "${title}" as out of stock? It will be removed from this order and hidden from the shop.`)) markOutOfStock.mutate({ orderId, orderItemId }); }} /><NotificationPanel notifications={notifications.data || []} /></section>

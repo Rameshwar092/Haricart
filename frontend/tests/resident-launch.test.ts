@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { getResidentOnboardingStep, RESIDENT_ONBOARDING_STEPS, shouldShowResidentLaunchGate } from "../src/lib/resident-launch";
 
 describe("HariCart resident launch gate", () => {
-  it("keeps the storefront behind the gate until a resident is verified", () => {
+  it("shows the login screen until the customer logs in with OTP, then opens Home (address comes at the first order)", () => {
     expect(shouldShowResidentLaunchGate({ authLoading: false, isAuthenticated: false, isVerifiedResident: false, isPrivileged: false })).toBe(true);
-    expect(shouldShowResidentLaunchGate({ authLoading: false, isAuthenticated: true, isVerifiedResident: false, isPrivileged: false })).toBe(true);
+    expect(shouldShowResidentLaunchGate({ authLoading: false, isAuthenticated: true, isVerifiedResident: false, isPrivileged: false })).toBe(false);
     expect(shouldShowResidentLaunchGate({ authLoading: false, isAuthenticated: true, isVerifiedResident: true, isPrivileged: false })).toBe(false);
   });
 
@@ -16,11 +16,10 @@ describe("HariCart resident launch gate", () => {
     expect(shouldShowResidentLaunchGate({ authLoading: true, isAuthenticated: false, isVerifiedResident: false, isPrivileged: false })).toBe(false);
   });
 
-  it("preserves the required Mobile to Flat order", () => {
-    expect(RESIDENT_ONBOARDING_STEPS).toEqual(["Mobile", "OTP", "Block", "Flat"]);
+  it("follows the blueprint login order: Mobile → OTP → Home", () => {
+    expect(RESIDENT_ONBOARDING_STEPS).toEqual(["Mobile", "OTP", "Home"]);
     expect(getResidentOnboardingStep({ authenticated: false, otpRequested: false, phoneVerified: false, detailStep: "block" })).toBe("Mobile");
     expect(getResidentOnboardingStep({ authenticated: true, otpRequested: true, phoneVerified: false, detailStep: "block" })).toBe("OTP");
-    expect(getResidentOnboardingStep({ authenticated: true, otpRequested: true, phoneVerified: true, detailStep: "block" })).toBe("Block");
-    expect(getResidentOnboardingStep({ authenticated: true, otpRequested: true, phoneVerified: true, detailStep: "flat" })).toBe("Flat");
+    expect(getResidentOnboardingStep({ authenticated: true, otpRequested: true, phoneVerified: true, detailStep: "block" })).toBe("Home");
   });
 });

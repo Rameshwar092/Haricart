@@ -97,5 +97,10 @@ export type Cart = {
   items: CartItem[];
   itemCount: number;
   subtotal: Money;
+  /** Delivery fee for this basket (₹20 below ₹150 by default; free from ₹150). Local catalog only. */
+  deliveryFee?: Money;
+  /** Basket value from which delivery is free. */
+  freeDeliveryAbove?: number;
+  /** Subtotal + delivery fee. */
   total: Money;
 };

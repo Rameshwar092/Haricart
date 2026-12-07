@@ -8,6 +8,8 @@ import { getDb } from "../db";
 import { isOwnerPhone } from "../_core/env";
 import { ADMIN_SETTABLE_ACCOUNT_STATUSES } from "@shared/delivery-flow";
 import { writeAuditLog } from "../audit";
+import { saveDeliveryFeeRule } from "../delivery-fee-settings";
+import { buildDashboardTiles, buildSalesReport } from "../reports";
 import { assignOrder, releaseOpenOrders, requireDb, sendNotifications, unassignOrder } from "../delivery-service";
 import { getResidentPhoneOpenId } from "./community";
 import { adminProcedure, router } from "../_core/trpc";
@@ -250,6 +252,17 @@ export const adminRouter = router({
         .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id)).limit(input?.limit ?? 100);
     }),
   }),
+  /** Dashboard tiles, sales chart, payments & settlement, top products. */
+  analytics: router({
+    tiles: adminProcedure.query(async () => {
+      const db = await getDb();
+      return db ? buildDashboardTiles(db) : { totalOrders: 0, totalSales: 0, customers: 0, activeShops: 0 };
+    }),
+    report: adminProcedure.input(z.object({ days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30) }).optional()).query(async ({ input }) => {
+      const db = await requireDb();
+      return buildSalesReport(db, { days: input?.days ?? 30 });
+    }),
+  }),
   invites: router({
     list: adminProcedure.query(async () => { const db = await getDb(); return db ? db.select().from(communityInvites).orderBy(desc(communityInvites.createdAt)) : []; }),
     add: adminProcedure.input(z.object({ phone: z.string().min(8).max(32), name: z.string().max(120).optional(), apartmentUnit: z.string().min(1).max(32) })).mutation(async ({ ctx, input }) => {
@@ -274,6 +287,8 @@ export const adminRouter = router({
     saveBanner: adminProcedure.input(bannerInput).mutation(async ({ input }) => { const db = await getDb(); if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" }); const values = { title: input.title, subtitle: input.subtitle || null, imageUrl: input.imageUrl || null, actionUrl: input.actionUrl || null, isActive: input.isActive, displayOrder: input.displayOrder }; if (input.id) await db.update(banners).set(values).where(eq(banners.id, input.id)); else await db.insert(banners).values(values); return { success: true }; }),
     deleteBanner: adminProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ input }) => { const db = await getDb(); if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" }); await db.delete(banners).where(eq(banners.id, input.id)); return { success: true }; }),
     saveSetting: adminProcedure.input(z.object({ key: z.string().min(2).max(100), value: z.string().max(2000) })).mutation(async ({ ctx, input }) => { const db = await getDb(); if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" }); await db.insert(appSettings).values({ settingKey: input.key, settingValue: input.value, updatedByUserId: ctx.user.id }).onDuplicateKeyUpdate({ set: { settingValue: input.value, updatedByUserId: ctx.user.id } }); return { success: true }; }),
+    /** Delivery fee rule: fee for small orders and the basket value from which delivery is free. */
+    setDeliveryFee: adminProcedure.input(z.object({ fee: z.number().min(0).max(500), freeAbove: z.number().min(0).max(100000) })).mutation(async ({ ctx, input }) => ({ success: true, rule: await saveDeliveryFeeRule(input, ctx.user.id) })),
     setSplashDuration: adminProcedure.input(z.object({ durationMs: z.number().int().min(MIN_SPLASH_DURATION_MS).max(MAX_SPLASH_DURATION_MS) })).mutation(async ({ ctx, input }) => { const db = await getDb(); if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" }); const durationMs = clampSplashDuration(input.durationMs); await db.insert(appSettings).values({ settingKey: SPLASH_DURATION_SETTING_KEY, settingValue: String(durationMs), updatedByUserId: ctx.user.id }).onDuplicateKeyUpdate({ set: { settingValue: String(durationMs), updatedByUserId: ctx.user.id } }); return { success: true, durationMs }; }),
   }),
   notifications: router({

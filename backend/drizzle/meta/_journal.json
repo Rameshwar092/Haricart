@@ -113,6 +113,13 @@
       "when": 1795444386461,
       "tag": "0015_product_photos",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "5",
+      "when": 1796629785051,
+      "tag": "0016_address_fee_tracking",
+      "breakpoints": true
     }
   ]
 }

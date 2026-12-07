@@ -36,6 +36,11 @@ describe("HariCart customer profile privacy", () => {
       phone: "+919170367884",
       blockNumber: "A",
       flatNumber: "204",
+      houseNumber: null,
+      society: null,
+      area: null,
+      pinCode: null,
+      fullAddress: null,
     });
     expect(ownProfile).not.toHaveProperty("userId");
     expect(ownProfile).not.toHaveProperty("passwordHash");

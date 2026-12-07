@@ -8,6 +8,8 @@
  */
 
 import { and, desc, eq, gt, inArray } from "drizzle-orm";
+import { computeDeliveryFee } from "@shared/delivery-fee";
+import { getDeliveryFeeRule } from "../delivery-fee-settings";
 import { parseProductImages } from "@shared/product-images";
 import { z } from "zod";
 import {
@@ -153,7 +155,10 @@ async function getLocalCart(cartId: string, userId?: number): Promise<Cart | nul
     return [{ lineId: localLineId(row.id), variantId: `local:${product.id}`, productHandle: product.handle, productTitle: product.name, variantTitle: product.unitLabel, image: product.imageUrl ? { url: product.imageUrl, altText: product.name } : null, unitPrice, quantity: row.quantity, lineTotal: { amount: (Number(row.unitPriceSnapshot) * row.quantity).toFixed(2), currencyCode: "INR" } }];
   });
   const subtotal = items.reduce((sum, item) => sum + Number(item.lineTotal.amount), 0).toFixed(2);
-  return { id: cartId, checkoutUrl: "", items, itemCount: items.reduce((sum, item) => sum + item.quantity, 0), subtotal: { amount: subtotal, currencyCode: "INR" }, total: { amount: subtotal, currencyCode: "INR" } };
+  const feeRule = await getDeliveryFeeRule();
+  const deliveryFee = computeDeliveryFee(Number(subtotal), feeRule).toFixed(2);
+  const total = (Number(subtotal) + Number(deliveryFee)).toFixed(2);
+  return { id: cartId, checkoutUrl: "", items, itemCount: items.reduce((sum, item) => sum + item.quantity, 0), subtotal: { amount: subtotal, currencyCode: "INR" }, deliveryFee: { amount: deliveryFee, currencyCode: "INR" }, freeDeliveryAbove: feeRule.freeAbove, total: { amount: total, currencyCode: "INR" } };
 }
 
 async function createLocalCart(lines: CartLineInput[], userId: number) {
@@ -258,6 +263,8 @@ export const commerceRouter = router({
     const [setting] = await db.select({ value: appSettings.settingValue }).from(appSettings).where(eq(appSettings.settingKey, SPLASH_DURATION_SETTING_KEY)).limit(1);
     return { durationMs: parseSplashDuration(setting?.value) };
   }),
+  /** Delivery fee rule shown in the basket: "₹20 delivery · free from ₹150". */
+  deliveryFee: publicProcedure.query(() => getDeliveryFeeRule()),
   availability: publicProcedure.query(async () => {
     const db = await getDb();
     if (!db) return { settings: DEFAULT_CATEGORY_AVAILABILITY, checkedAt: new Date().toISOString() };

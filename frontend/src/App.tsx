@@ -12,6 +12,8 @@ import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
 import DeliveryDashboard from "./pages/DeliveryDashboard";
 import LegalPage from "./pages/LegalPage";
+import Profile from "./pages/Profile";
+import TrackOrder from "./pages/TrackOrder";
 import OperationsPortal from "./pages/OperationsPortal";
 import Orders from "./pages/Orders";
 import CustomerDirectory from "./pages/CustomerDirectory";
@@ -28,6 +30,8 @@ function Router() {
       <Route path={"/shop"} component={OperationsPortal} />
       <Route path={"/delivery"} component={DeliveryDashboard} />
       <Route path={"/admin"} component={OperationsPortal} />
+      <Route path={"/profile"} component={Profile} />
+      <Route path={"/track/:orderId"} component={TrackOrder} />
       {/* Public pages: readable without logging in (needed for the Play Store listing). */}
       <Route path={"/privacy"} component={LegalPage} />
       <Route path={"/privacy-policy"} component={LegalPage} />

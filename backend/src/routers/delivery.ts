@@ -5,7 +5,7 @@
 import { TRPCError } from "@trpc/server";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { deliveryPartners, orderItems, orders, payments, residentProfiles, users } from "../../drizzle/schema";
+import { deliveryLocations, deliveryPartners, orderItems, orders, payments, residentProfiles, users } from "../../drizzle/schema";
 import { DELIVERY_STATUS_LABEL, canSeeCustomerPhone, isAllowedDeliveryTransition, maskPhone, nextDeliveryStatus, type DeliveryStatus } from "@shared/delivery-flow";
 import { deliveryProcedure, router } from "../_core/trpc";
 import { writeAuditLog } from "../audit";
@@ -85,7 +85,9 @@ export const deliveryRouter = router({
         deliveredAt: order.deliveredAt,
         cancelReason: order.cancelReason,
         customer: {
-          name: profile?.fullName || customer?.name || "Resident",
+          name: order.customerName || profile?.fullName || customer?.name || "Resident",
+          /** Address saved with the order (blueprint: house/flat, block/society, area, PIN, full address). */
+          address: order.deliveryAddress || null,
           phone: phoneVisible ? profile?.phone || null : maskPhone(profile?.phone),
           phoneVisible,
           blockNumber: profile?.blockNumber || null,
@@ -134,6 +136,36 @@ export const deliveryRouter = router({
     } else {
       await sendNotifications(db, admins, { orderId: order.id, ...copy });
     }
+    // Live location is only shared while he carries an order. After his last delivery, forget it.
+    if (input.status === "delivered") await stopSharingIfIdle(db, ctx.user.id);
     return { success: true, deliveryStatus: input.status, deliveredAt: input.status === "delivered" ? now : null };
   }),
+
+  /**
+   * Live tracking: his phone sends its location every few seconds while an order is Out for Delivery.
+   * Refused when he has no order out for delivery, so nobody is tracked off duty.
+   */
+  shareLocation: deliveryProcedure.input(z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), accuracyMeters: z.number().min(0).max(100000).optional() })).mutation(async ({ ctx, input }) => {
+    const db = await requireDb();
+    const [active] = await db.select({ id: orders.id }).from(orders).where(and(eq(orders.deliveryUserId, ctx.user.id), eq(orders.status, "out_for_delivery"))).limit(1);
+    if (!active) {
+      await db.delete(deliveryLocations).where(eq(deliveryLocations.userId, ctx.user.id));
+      return { sharing: false };
+    }
+    const values = { latitude: input.latitude.toFixed(7), longitude: input.longitude.toFixed(7), accuracyMeters: input.accuracyMeters === undefined ? null : Math.round(input.accuracyMeters) };
+    await db.insert(deliveryLocations).values({ userId: ctx.user.id, ...values }).onDuplicateKeyUpdate({ set: { ...values, updatedAt: new Date() } });
+    return { sharing: true };
+  }),
+
+  /** He turned location sharing off. */
+  stopSharing: deliveryProcedure.mutation(async ({ ctx }) => {
+    const db = await requireDb();
+    await db.delete(deliveryLocations).where(eq(deliveryLocations.userId, ctx.user.id));
+    return { sharing: false };
+  }),
 });
+
+async function stopSharingIfIdle(db: Awaited<ReturnType<typeof requireDb>>, userId: number) {
+  const [still] = await db.select({ id: orders.id }).from(orders).where(and(eq(orders.deliveryUserId, userId), eq(orders.status, "out_for_delivery"))).limit(1);
+  if (!still) await db.delete(deliveryLocations).where(eq(deliveryLocations.userId, userId));
+}

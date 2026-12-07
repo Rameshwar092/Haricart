@@ -2,15 +2,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { carts, cartItems, catalogProducts, notifications, orderItems, orders, payments, shops, users } from "../drizzle/schema";
 import type { TrpcContext } from "./_core/context";
 
-const { getDbMock, getVerifiedResidentProfileMock } = vi.hoisted(() => ({
+const { getDbMock, getVerifiedResidentProfileMock, getResidentProfileMock } = vi.hoisted(() => ({
   getDbMock: vi.fn(),
   getVerifiedResidentProfileMock: vi.fn(),
+  getResidentProfileMock: vi.fn(),
 }));
 
 vi.mock("./db", () => ({
   getDb: getDbMock,
   getVerifiedResidentProfile: getVerifiedResidentProfileMock,
+  getResidentProfileByUserId: getResidentProfileMock,
 }));
+
+/** A customer who filled the first-order address form. */
+const savedAddress = { apartmentUnit: "A-101", fullName: "Asha Verma", houseNumber: null, flatNumber: "101", society: "A Block, GreenGate", blockNumber: "A Block, GreenGate", area: "Gomti Nagar", pinCode: "226010", fullAddress: "A Block, GreenGate Residences, near City Park", phoneVerifiedAt: new Date() };
 
 import { appRouter } from "./routers";
 
@@ -142,6 +147,8 @@ describe("local catalog cart contract", () => {
     getDbMock.mockResolvedValue(fakeDb);
     getVerifiedResidentProfileMock.mockReset();
     getVerifiedResidentProfileMock.mockResolvedValue({ apartmentUnit: "A-101" });
+    getResidentProfileMock.mockReset();
+    getResidentProfileMock.mockResolvedValue(savedAddress);
   });
 
   it("supports Add-to-bag create, add, update, and remove for a local product", async () => {
@@ -167,10 +174,19 @@ describe("local catalog cart contract", () => {
 
     const order = await caller.community.orders.placeOffline({ cartId: created.id, paymentMethod: "cash_on_delivery" });
 
-    expect(order).toMatchObject({ success: true, orderId: 55, paymentMethod: "cash_on_delivery", paymentStatus: "pending" });
-    expect(fakeDb.getOrderRows()[0]).toMatchObject({ apartmentUnit: "A-101" });
+    // ₹60 basket is below ₹150, so the ₹20 delivery fee is added on the server.
+    expect(order).toMatchObject({ success: true, orderId: 55, paymentMethod: "cash_on_delivery", paymentStatus: "pending", subtotal: "60.00", deliveryFee: "20.00", total: "80.00" });
+    expect(fakeDb.getOrderRows()[0]).toMatchObject({ apartmentUnit: "A-101", customerName: "Asha Verma", deliveryFee: "20.00", total: "80.00" });
+    expect(String(fakeDb.getOrderRows()[0]?.deliveryAddress)).toContain("PIN 226010");
     expect(fakeDb.getStockUpdates()).toBe(1);
     expect(fakeDb.getCartStatus()).toBe("converted");
+  });
+
+  it("asks for the delivery address at the first order", async () => {
+    getResidentProfileMock.mockResolvedValue({ apartmentUnit: "PENDING", phoneVerifiedAt: new Date() });
+    const caller = appRouter.createCaller(makeCtx(customer));
+    const created = await caller.commerce.cart.create({ lines: [{ variantId: "local:42", quantity: 1 }] });
+    await expect(caller.community.orders.placeOffline({ cartId: created.id, paymentMethod: "cash_on_delivery" })).rejects.toMatchObject({ code: "PRECONDITION_FAILED", message: expect.stringContaining("delivery address") });
   });
 
   it("does not turn the same basket into a second order (double tap / second tab)", async () => {

@@ -8,8 +8,8 @@ import { usePhoneOtp } from "@/lib/use-phone-otp";
 import { LegalLinks } from "@/pages/LegalPage";
 import { OTP_RESEND_COOLDOWN_SECONDS } from "@/lib/otp-resend";
 import { DELIVERY_STATUS_LABEL, DELIVERY_STATUSES, NEXT_DELIVERY_ACTION_LABEL, nextDeliveryStatus, type DeliveryStatus } from "@shared/delivery-flow";
-import { Bike, CheckCircle2, Clock, IndianRupee, LogOut, MapPin, Package, Phone, RefreshCcw, ShieldAlert } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Bike, CheckCircle2, Clock, IndianRupee, LocateFixed, LogOut, MapPin, Package, Phone, RefreshCcw, ShieldAlert } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Link } from "wouter";
 
@@ -87,7 +87,8 @@ function OrderCard({ order, busy, onStep }: { order: DeliveryOrder; busy: boolea
     </div>
 
     <div className="mt-3 grid gap-2 text-sm">
-      <p className="flex items-start gap-2"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" /><span><span className="font-semibold">{address}</span>{order.customer.building ? <span className="text-muted-foreground"> · {order.customer.building}</span> : null}</span></p>
+      <p className="flex items-start gap-2"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" /><span>{order.customer.address ? <span className="font-semibold">{order.customer.address}</span> : <><span className="font-semibold">{address}</span>{order.customer.building ? <span className="text-muted-foreground"> · {order.customer.building}</span> : null}</>}</span></p>
+      {order.customer.address && !cancelled && order.status !== "delivered" && <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.customer.address)}`} target="_blank" rel="noreferrer" className="ml-6 inline-flex items-center gap-1 text-xs font-semibold text-primary">Open address in Maps</a>}
       <p className="flex items-center gap-2"><Phone className="h-4 w-4 shrink-0 text-primary" />{order.customer.phoneVisible && order.customer.phone ? <a href={`tel:${order.customer.phone}`} className="font-semibold text-primary underline-offset-2 hover:underline">{order.customer.phone}</a> : <span className="text-muted-foreground">{order.customer.phone || "No phone"} (hidden after the order is finished)</span>}</p>
       <p className="flex items-center gap-2"><IndianRupee className="h-4 w-4 shrink-0 text-primary" /><span><span className="font-semibold">₹{Number(order.total).toFixed(2)}</span> · {paymentText(order.paymentMethod, order.paymentStatus)}</span></p>
       {order.note && <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs">Note: {order.note}</p>}
@@ -105,6 +106,46 @@ function OrderCard({ order, busy, onStep }: { order: DeliveryOrder; busy: boolea
       <Button className="h-11 w-full rounded-full text-base" disabled={busy || waitingForShop || (needsCash && !cashCollected)} onClick={() => onStep(next, cashCollected)}>{busy ? "Saving…" : NEXT_DELIVERY_ACTION_LABEL[order.deliveryStatus as DeliveryStatus]}</Button>
     </div>}
   </article>;
+}
+
+const SEND_EVERY_MS = 15_000;
+
+/**
+ * Live tracking: while he has an order Out for Delivery, his phone's location is sent every 15 seconds
+ * so the customer can see him on the map. It stops by itself after his last delivery.
+ */
+function LiveLocationSharer({ active }: { active: boolean }) {
+  const share = trpc.delivery.shareLocation.useMutation();
+  const stop = trpc.delivery.stopSharing.useMutation();
+  const [paused, setPaused] = useState(false);
+  const [state, setState] = useState<"idle" | "sharing" | "denied" | "unsupported">("idle");
+  const lastSent = useRef(0);
+  const wasSharing = useRef(false);
+
+  useEffect(() => {
+    if (!active || paused) {
+      if (wasSharing.current) { wasSharing.current = false; stop.mutate(); }
+      setState("idle");
+      return;
+    }
+    if (typeof navigator === "undefined" || !navigator.geolocation) { setState("unsupported"); return; }
+    const watchId = navigator.geolocation.watchPosition(position => {
+      setState("sharing");
+      wasSharing.current = true;
+      if (Date.now() - lastSent.current < SEND_EVERY_MS) return;
+      lastSent.current = Date.now();
+      share.mutate({ latitude: position.coords.latitude, longitude: position.coords.longitude, accuracyMeters: position.coords.accuracy });
+    }, error => setState(error.code === error.PERMISSION_DENIED ? "denied" : "idle"), { enableHighAccuracy: true, maximumAge: 10_000, timeout: 30_000 });
+    return () => navigator.geolocation.clearWatch(watchId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, paused]);
+
+  if (!active) return null;
+  const tone = state === "sharing" ? "bg-emerald-50 text-emerald-900 border-emerald-200" : state === "denied" || state === "unsupported" ? "bg-rose-50 text-rose-900 border-rose-200" : "bg-amber-50 text-amber-900 border-amber-200";
+  return <div className={`mt-4 flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm ${tone}`}>
+    <span className="flex items-center gap-2"><LocateFixed className="h-4 w-4 shrink-0" />{paused ? "Live location is off. Customers cannot see you on the map." : state === "sharing" ? "Sharing your live location with the customer." : state === "denied" ? "Location permission is blocked. Allow location for this site in your browser settings." : state === "unsupported" ? "This phone/browser cannot share location." : "Turning on live location…"}</span>
+    {state !== "unsupported" && <Button size="sm" variant="outline" className="shrink-0 rounded-full bg-white" onClick={() => setPaused(value => !value)}>{paused ? "Turn on" : "Turn off"}</Button>}
+  </div>;
 }
 
 export default function DeliveryDashboard() {
@@ -141,6 +182,7 @@ export default function DeliveryDashboard() {
         <div className="rounded-xl bg-white/10 p-3"><p className="text-2xl font-semibold">{me.data?.deliveredTotal ?? 0}</p><p className="text-[11px] text-white/70">All deliveries</p></div>
       </div>
     </section>
+    <LiveLocationSharer active={rows.some(order => order.status === "out_for_delivery")} />
 
     <div className="mt-5 flex items-center justify-between gap-2">
       <div className="inline-flex rounded-full border bg-card p-1 text-sm">

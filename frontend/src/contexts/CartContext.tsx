@@ -25,7 +25,7 @@ import {
 const CART_STORAGE_KEY = "commerce:cart-id";
 
 export type CheckoutPaymentMethod = "online_checkout" | "upi_qr" | "cash_on_delivery" | "pay_after_delivery";
-export type CheckoutResult = { paymentMethod: CheckoutPaymentMethod; orderNumber?: string };
+export type CheckoutResult = { paymentMethod: CheckoutPaymentMethod; orderNumber?: string; orderId?: number };
 
 function readStoredCartId(): string | null {
   if (typeof window === "undefined") return null;
@@ -203,7 +203,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setCartId(null);
     setCart(null);
     setIsOpen(false);
-    return { paymentMethod, orderNumber: order.orderNumber };
+    return { paymentMethod, orderNumber: order.orderNumber, orderId: order.orderId };
   }, [cartId, utils.client]);
 
   const value = useMemo<CartContextValue>(

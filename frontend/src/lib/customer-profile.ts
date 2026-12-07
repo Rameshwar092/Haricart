@@ -24,6 +24,12 @@ export function buildOwnCustomerProfile(profile: OwnResidentProfile | null | und
     phone: profile.phone ?? null,
     blockNumber: profile.blockNumber ?? null,
     flatNumber: profile.flatNumber ?? null,
+    // First-order delivery address (blueprint fields). Never includes the password hash.
+    houseNumber: (profile.houseNumber as string | null | undefined) ?? null,
+    society: (profile.society as string | null | undefined) ?? null,
+    area: (profile.area as string | null | undefined) ?? null,
+    pinCode: (profile.pinCode as string | null | undefined) ?? null,
+    fullAddress: (profile.fullAddress as string | null | undefined) ?? null,
   };
 }
 

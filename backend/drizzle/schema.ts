@@ -37,6 +37,12 @@ export const residentProfiles = mysqlTable("residentProfiles", {
   blockNumber: varchar("blockNumber", { length: 32 }),
   flatNumber: varchar("flatNumber", { length: 32 }),
   apartmentUnit: varchar("apartmentUnit", { length: 32 }).notNull(),
+  /** Delivery address asked at the first order (blueprint: House No., Block/Society, Area, PIN, Full Address). */
+  houseNumber: varchar("houseNumber", { length: 32 }),
+  society: varchar("society", { length: 120 }),
+  area: varchar("area", { length: 120 }),
+  pinCode: varchar("pinCode", { length: 10 }),
+  fullAddress: varchar("fullAddress", { length: 500 }),
   building: varchar("building", { length: 64 }).default("GreenGate Residences").notNull(),
   verificationStatus: mysqlEnum("verificationStatus", residentVerificationStatuses).default("pending").notNull(),
   verificationNote: varchar("verificationNote", { length: 255 }),
@@ -133,6 +139,9 @@ export const orders = mysqlTable("orders", {
   cancelledAt: timestamp("cancelledAt"),
   cancelReason: varchar("cancelReason", { length: 255 }),
   cancelledByRole: varchar("cancelledByRole", { length: 32 }),
+  /** Copy of the customer's name and address at the time of the order (the profile may change later). */
+  customerName: varchar("customerName", { length: 160 }),
+  deliveryAddress: varchar("deliveryAddress", { length: 700 }),
   /** Delivery boy's step for this order. Empty until the owner assigns a delivery boy. */
   deliveryStatus: mysqlEnum("deliveryStatus", DELIVERY_STATUSES),
   assignedAt: timestamp("assignedAt"),
@@ -309,3 +318,14 @@ export const auditLogs = mysqlTable("auditLogs", {
 
 export type DeliveryPartner = typeof deliveryPartners.$inferSelect;
 export type AuditLog = typeof auditLogs.$inferSelect;
+/**
+ * Live location of a delivery boy, shared from his phone while he has an order out for delivery.
+ * One row per delivery boy (overwritten each time). Shown only to customers whose order he is carrying.
+ */
+export const deliveryLocations = mysqlTable("deliveryLocations", {
+  userId: int("userId").primaryKey(),
+  latitude: decimal("latitude", { precision: 10, scale: 7 }).notNull(),
+  longitude: decimal("longitude", { precision: 10, scale: 7 }).notNull(),
+  accuracyMeters: int("accuracyMeters"),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});

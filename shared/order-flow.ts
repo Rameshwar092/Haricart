@@ -33,6 +33,16 @@ export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   cancelled: "Cancelled",
 };
 
+/** Names customers see (blueprint order journey): Order Placed → Order Accepted → Processing → Out for Delivery → Delivered. */
+export const CUSTOMER_ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
+  placed: "Order placed",
+  confirmed: "Order accepted",
+  packed: "Processing",
+  out_for_delivery: "Out for delivery",
+  delivered: "Delivered",
+  cancelled: "Cancelled",
+};
+
 const NEXT_STATUS: Record<OrderStatus, OrderStatus | null> = {
   placed: "confirmed",
   confirmed: "packed",

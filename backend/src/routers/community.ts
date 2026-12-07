@@ -2,7 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { createHash } from "node:crypto";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { appSettings, auditLogs, carts, catalogProducts, communityInvites, exchangeRequests, notifications, orderItems, orders, payments, residentProfiles, shops, users, vehicleServiceRequests } from "../../drizzle/schema";
+import { appSettings, auditLogs, carts, deliveryLocations, deliveryPartners, catalogProducts, communityInvites, exchangeRequests, notifications, orderItems, orders, payments, residentProfiles, shops, users, vehicleServiceRequests } from "../../drizzle/schema";
 import { hashOwnerId, verifyOwnerSecretId } from "@shared/owner-auth";
 import { getDb, getResidentProfileByUserId, getUserByOpenId, getVerifiedResidentProfile, upsertUser } from "../db";
 import { getCustomerCart, isMarketOpen } from "./commerce";
@@ -20,6 +20,10 @@ import { isFirebaseConfigured, verifyFirebasePhoneToken } from "../_core/firebas
 import { blockedAccountMessage, canAccountSignIn } from "@shared/delivery-flow";
 import { writeAuditLog } from "../audit";
 import { MAX_PRODUCT_IMAGES, normalizeProductImages } from "@shared/product-images";
+import { formatDeliveryAddress, hasCompleteDeliveryAddress, shortUnitLabel, validateDeliveryAddress } from "@shared/delivery-address";
+import { computeDeliveryFee } from "@shared/delivery-fee";
+import { getDeliveryFeeRule } from "../delivery-fee-settings";
+import { buildSalesReport } from "../reports";
 
 
 const SIMULATION_OTP = "1234";
@@ -417,6 +421,40 @@ export const communityRouter = router({
         } });
         return { success: true, message: "Details saved successfully.", fullName, blockNumber, flatNumber, apartmentUnit };
       }),
+    /**
+     * Delivery address — asked at the customer's first order and reused for later orders.
+     * Needs a mobile number already confirmed with OTP. Saving it unlocks checkout (no owner approval).
+     */
+    saveDeliveryAddress: protectedProcedure
+      .input(z.object({ fullName: z.string().max(200), houseNumber: z.string().max(64).optional(), flatNumber: z.string().max(64).optional(), society: z.string().max(200), area: z.string().max(200), pinCode: z.string().max(12), fullAddress: z.string().max(600) }))
+      .mutation(async ({ ctx, input }) => {
+        if (ctx.user.role !== "customer" && ctx.user.role !== "user") throw new TRPCError({ code: "FORBIDDEN", message: "Only customer accounts have a delivery address." });
+        const db = await getDb();
+        if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
+        const checked = validateDeliveryAddress(input);
+        if (!checked.ok) throw new TRPCError({ code: "BAD_REQUEST", message: checked.message });
+        const address = checked.value;
+        const profile = await getResidentProfileByUserId(ctx.user.id);
+        if (!profile?.phone || !profile.phoneVerifiedAt) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Please log in with your mobile number and OTP first." });
+        const flatNumber = address.flatNumber ? address.flatNumber.toUpperCase() : null;
+        const values = {
+          fullName: address.fullName,
+          houseNumber: address.houseNumber || null,
+          flatNumber,
+          society: address.society,
+          blockNumber: address.society.slice(0, 32),
+          area: address.area,
+          pinCode: address.pinCode,
+          fullAddress: address.fullAddress,
+          apartmentUnit: shortUnitLabel(address),
+          verificationStatus: "verified" as const,
+          verifiedAt: profile.verifiedAt ?? new Date(),
+          verificationNote: "Mobile verified with OTP; delivery address added by the customer.",
+        };
+        await db.update(residentProfiles).set(values).where(eq(residentProfiles.userId, ctx.user.id));
+        if (!ctx.user.name) await db.update(users).set({ name: address.fullName }).where(eq(users.id, ctx.user.id));
+        return { success: true, address: { ...address, flatNumber: flatNumber || "" }, apartmentUnit: values.apartmentUnit };
+      }),
     completeRegistration: protectedProcedure
       .input(z.object({
         phone: phoneSchema,
@@ -494,8 +532,8 @@ export const communityRouter = router({
       .mutation(async ({ ctx, input }) => {
         const db = await getDb();
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
-        const profile = await getVerifiedResidentProfile(ctx.user.id);
-        if (!profile) throw new TRPCError({ code: "FORBIDDEN", message: "Please complete resident verification before submitting a service request." });
+        const profile = await getResidentProfileByUserId(ctx.user.id);
+        if (!profile?.phoneVerifiedAt) throw new TRPCError({ code: "FORBIDDEN", message: "Please log in with your mobile number before submitting a service request." });
         const request = normalizeVehicleServiceRequest(input);
         const [created] = await db.insert(vehicleServiceRequests).values({
           residentUserId: ctx.user.id,
@@ -684,13 +722,44 @@ export const communityRouter = router({
       for (const item of items) itemsByOrder.set(item.orderId, [...(itemsByOrder.get(item.orderId) || []), item]);
       return rows.map(order => ({ ...order, items: itemsByOrder.get(order.id) || [] }));
     }),
+    /**
+     * Customer's tracking page for ONE of their own orders: journey steps, delivery partner name and,
+     * while the order is out for delivery, the partner's live location (if updated in the last 10 minutes).
+     */
+    track: protectedProcedure.input(z.object({ orderId: z.number().int().positive() })).query(async ({ ctx, input }) => {
+      const db = await getDb();
+      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
+      const [order] = await db.select().from(orders).where(eq(orders.id, input.orderId)).limit(1);
+      // Same answer for "not found" and "someone else's order".
+      if (!order || order.customerUserId !== ctx.user.id) throw new TRPCError({ code: "NOT_FOUND", message: "Order not found." });
+      const items = await db.select({ title: orderItems.title, variantTitle: orderItems.variantTitle, quantity: orderItems.quantity, lineTotal: orderItems.lineTotal, itemStatus: orderItems.itemStatus }).from(orderItems).where(eq(orderItems.orderId, order.id));
+      let partner: { name: string } | null = null;
+      let location: { latitude: number; longitude: number; accuracyMeters: number | null; updatedAt: Date } | null = null;
+      if (order.deliveryUserId) {
+        const [boy] = await db.select({ fullName: deliveryPartners.fullName, name: users.name }).from(users).leftJoin(deliveryPartners, eq(deliveryPartners.userId, users.id)).where(eq(users.id, order.deliveryUserId)).limit(1);
+        partner = { name: boy?.fullName || boy?.name || "HariCart delivery partner" };
+        if (order.status === "out_for_delivery") {
+          const [spot] = await db.select().from(deliveryLocations).where(eq(deliveryLocations.userId, order.deliveryUserId)).limit(1);
+          if (spot && Date.now() - new Date(spot.updatedAt).getTime() < 10 * 60 * 1000) location = { latitude: Number(spot.latitude), longitude: Number(spot.longitude), accuracyMeters: spot.accuracyMeters, updatedAt: spot.updatedAt };
+        }
+      }
+      return {
+        id: order.id, orderNumber: order.orderNumber, status: order.status, deliveryStatus: order.deliveryStatus,
+        paymentMethod: order.paymentMethod, paymentStatus: order.paymentStatus,
+        subtotal: order.subtotal, deliveryFee: order.deliveryFee, total: order.total,
+        deliveryAddress: order.deliveryAddress, apartmentUnit: order.apartmentUnit, cancelReason: order.cancelReason,
+        placedAt: order.placedAt, confirmedAt: order.confirmedAt, packedAt: order.packedAt, outForDeliveryAt: order.outForDeliveryAt, deliveredAt: order.deliveredAt,
+        items, partner, location,
+      };
+    }),
     placeOffline: protectedProcedure.input(z.object({ cartId: z.string().min(1), paymentMethod: z.enum(["upi_qr", "cash_on_delivery", "pay_after_delivery"]) })).mutation(async ({ ctx, input }) => {
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
       if (ctx.user.role !== "customer" && ctx.user.role !== "user") throw new TRPCError({ code: "FORBIDDEN", message: "Only customers can place resident orders." });
       if (!(await isMarketOpen())) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "HariCart is temporarily closed. Please check back soon." });
-      const resident = await getVerifiedResidentProfile(ctx.user.id);
-      if (!resident) throw new TRPCError({ code: "FORBIDDEN", message: "Checkout is available only to verified residents." });
+      const resident = await getResidentProfileByUserId(ctx.user.id);
+      // Blueprint: the delivery address is asked at the first order. No address yet → the app shows the address form.
+      if (!resident || !hasCompleteDeliveryAddress(resident)) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Please add your delivery address to place the order." });
       const cart = await getCustomerCart(input.cartId, ctx.user.id);
       if (!cart?.items.length) throw new TRPCError({ code: "BAD_REQUEST", message: "Your basket is empty." });
       const productHandles = Array.from(new Set(cart.items.map(item => item.productHandle)));
@@ -702,7 +771,10 @@ export const communityRouter = router({
       if (!shopId) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "No active shop is ready to accept orders." });
       const orderNumber = `SM-${Date.now().toString(36).toUpperCase()}-${ctx.user.id}`;
       const subtotal = cart.subtotal.amount;
-      const total = cart.total.amount;
+      // Delivery fee is worked out here on the server (₹20 below ₹150 by default), never trusted from the phone.
+      const deliveryFee = computeDeliveryFee(Number(subtotal), await getDeliveryFeeRule()).toFixed(2);
+      const total = (Number(subtotal) + Number(deliveryFee)).toFixed(2);
+      const deliveryAddress = formatDeliveryAddress(resident);
       const paymentProvider = getOfflinePaymentProvider(input.paymentMethod);
       const localCartNumericId = input.cartId.startsWith("local:cart:") ? Number(input.cartId.slice("local:cart:".length)) : null;
       const order = await db.transaction(async tx => {
@@ -718,7 +790,7 @@ export const communityRouter = router({
             if (getAffectedRows(stockUpdate) !== 1) throw new TRPCError({ code: "PRECONDITION_FAILED", message: `Sorry, ${item.productTitle} just sold out or has less stock left. Please update your basket.` });
           }
         }
-        const [created] = await tx.insert(orders).values({ orderNumber, customerUserId: ctx.user.id, shopId, apartmentUnit: resident.apartmentUnit, status: "placed", paymentStatus: "pending", paymentMethod: input.paymentMethod, paymentProvider, subtotal, total }).$returningId();
+        const [created] = await tx.insert(orders).values({ orderNumber, customerUserId: ctx.user.id, shopId, apartmentUnit: resident.apartmentUnit, customerName: resident.fullName, deliveryAddress, status: "placed", paymentStatus: "pending", paymentMethod: input.paymentMethod, paymentProvider, subtotal, deliveryFee, total }).$returningId();
         if (!created?.id) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Unable to create the order." });
         await tx.insert(orderItems).values(cart.items.map(item => ({ orderId: created.id, catalogProductId: localProducts.find(product => product.handle === item.productHandle)?.id ?? null, title: item.productTitle, variantTitle: item.variantTitle, quantity: item.quantity, unitPrice: item.unitPrice.amount, lineTotal: item.lineTotal.amount })));
         await tx.insert(payments).values({ orderId: created.id, provider: paymentProvider, amount: total, currency: "INR", status: "pending" });
@@ -730,7 +802,7 @@ export const communityRouter = router({
       const notificationBody = `Order ${orderNumber} placed for Unit ${resident.apartmentUnit} · ₹${Number(total).toFixed(2)} · ${paymentLabel}.`;
       await db.insert(notifications).values(recipients.map(recipient => ({ userId: recipient.userId, orderId: order.id, audienceRole: recipient.audienceRole, title: "Order placed", body: notificationBody, actionUrl: "/orders" })));
       await sendOwnerOrderSms({ orderNumber, amount: total, apartmentUnit: resident.apartmentUnit });
-      return { success: true, orderId: order.id, orderNumber, paymentMethod: input.paymentMethod, paymentStatus: "pending" as const };
+      return { success: true, orderId: order.id, orderNumber, paymentMethod: input.paymentMethod, paymentStatus: "pending" as const, subtotal, deliveryFee, total };
     }),
     recordPayment: protectedProcedure.input(z.object({ orderId: z.number().int().positive(), status: z.enum(["paid", "failed"]), providerReference: z.string().trim().max(255).optional() })).mutation(async ({ ctx, input }) => {
       const db = await getDb();
@@ -862,6 +934,14 @@ export const communityRouter = router({
     }),
   }),
   shop: router({
+    /** Shopkeeper's Sales Report: only the shops this person owns (the owner/admin sees all shops). */
+    salesReport: protectedProcedure.input(z.object({ days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(7) }).optional()).query(async ({ ctx, input }) => {
+      if (ctx.user.role !== "shop_owner" && ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN", message: "Only shopkeepers and the owner can see sales reports." });
+      const db = await getDb();
+      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
+      const shopIds = ctx.user.role === "admin" ? undefined : (await db.select({ id: shops.id }).from(shops).where(eq(shops.ownerUserId, ctx.user.id))).map(row => row.id);
+      return buildSalesReport(db, { days: input?.days ?? 7, shopIds });
+    }),
     inventory: router({
       list: protectedProcedure.query(async ({ ctx }) => {
         const db = await getDb();
