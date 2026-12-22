@@ -7,6 +7,7 @@ import { createServer } from "http";
 import net from "net";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { registerMediaRoutes } from "../storage";
+import { startRiderDispatcher } from "../rider-dispatch";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { serveFrontend } from "./static";
@@ -95,7 +96,7 @@ async function startServer() {
   app.use(
     "/api/trpc",
     limitProcedures(["community.resident.requestOtp"], 15 * 60 * 1000, 5, "Too many OTP requests. Please wait 15 minutes and try again."),
-    limitProcedures(["community.resident.confirmOtp", "community.resident.firebaseVerify"], 15 * 60 * 1000, 10, "Too many wrong attempts. Please wait 15 minutes and try again."),
+    limitProcedures(["community.resident.confirmOtp", "rider.register", "rider.checkPhone"], 15 * 60 * 1000, 10, "Too many wrong attempts. Please wait 15 minutes and try again."),
     rateLimit({ windowMs: 60 * 1000, limit: Number(process.env.API_RATE_LIMIT_PER_MINUTE ?? 300), standardHeaders: "draft-7", legacyHeaders: false })
   );
 
@@ -144,6 +145,8 @@ async function startServer() {
   server.keepAliveTimeout = 65_000; // longer than most load balancers' idle timeout
   server.headersTimeout = 66_000;
 
+  // Automatic rider assignment: expire unanswered offers and retry orders that still need a rider.
+  startRiderDispatcher();
   server.listen(port, () => {
     console.log(`Server running on http://localhost:${port}/ (${process.env.NODE_ENV ?? "development"})`);
   });

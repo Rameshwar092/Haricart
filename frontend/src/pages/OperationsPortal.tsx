@@ -14,6 +14,7 @@ import { BarChart3, Bell, Boxes, CalendarDays, Camera, ChevronDown, ChevronRight
 import { ChangeEvent, FormEvent, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { DeliveryTeamPanel } from "@/components/admin/DeliveryTeamPanel";
+import { RiderSettingsPanel, RiderStatsTiles } from "@/components/admin/RiderManagement";
 import { AdminReportsPanel as AdminDashboardReports, ShopSalesReportPanel } from "@/components/admin/ReportsPanel";
 import { AdminShell, readAdminTab, type AdminTab } from "@/components/admin/AdminShell";
 import { ProductPhotoPicker } from "@/components/ProductPhotoPicker";
@@ -99,7 +100,7 @@ export default function OperationsPortal() {
   if (kind === "admin") {
     const openOrders = (orders.data || []).filter(order => order.status !== "delivered" && order.status !== "cancelled").length;
     const pages: Record<AdminTab, React.ReactNode> = {
-      dashboard: <><AdminDashboardReports section="dashboard" /><div className="mt-6"><AdminSnapshot dashboard={dashboard.data} people={users.data?.length || 0} announcement={announcement} setAnnouncement={setAnnouncement} onSend={() => broadcast.mutate({ title: "HariCart update", body: announcement, audience: "all" })} sending={broadcast.isPending} /></div></>,
+      dashboard: <><AdminDashboardReports section="dashboard" /><div className="mt-6 rounded-[1.5rem] border bg-card p-5"><p className="mb-3 text-xs font-bold uppercase tracking-[.16em] text-emerald-700">Delivery partners</p><RiderStatsTiles compact /></div><div className="mt-6"><AdminSnapshot dashboard={dashboard.data} people={users.data?.length || 0} announcement={announcement} setAnnouncement={setAnnouncement} onSend={() => broadcast.mutate({ title: "HariCart update", body: announcement, audience: "all" })} sending={broadcast.isPending} /></div></>,
       customers: <><AdminControlPanel parts={[0]} /><AdminInvitePanel />{serviceHistorySection}</>,
       shopkeepers: <><AdminCommercePanel parts={[1]} /><AdminAdvancedPanel parts={[2]} /></>,
       products: <>{productsSection}<AdminControlPanel parts={[2]} /><AdminAdvancedPanel parts={[0]} /></>,
@@ -107,7 +108,7 @@ export default function OperationsPortal() {
       delivery: <DeliveryTeamPanel />,
       payments: <><AdminDashboardReports section="payments" /><AdminCommercePanel parts={[2]} /></>,
       reports: <AdminDashboardReports section="reports" />,
-      settings: <><AdminCommercePanel parts={[0]} /><div className="mt-6"><AdminDashboardReports section="fee" /></div><AdminControlPanel parts={[3]} /><AdminAdvancedPanel parts={[1]} /><RoadmapReadinessPanel /></>,
+      settings: <><RiderSettingsPanel /><AdminCommercePanel parts={[0]} /><div className="mt-6"><AdminDashboardReports section="fee" /></div><AdminControlPanel parts={[3]} /><AdminAdvancedPanel parts={[1]} /><RoadmapReadinessPanel /></>,
     };
     return <AdminShell tab={adminTab} onTab={setAdminTab} badges={{ orders: openOrders, customers: dashboard.data?.pendingResidents || 0 }} userName={OWNER_DISPLAY_NAME}>{pages[adminTab]}</AdminShell>;
   }

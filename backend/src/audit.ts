@@ -14,7 +14,13 @@ export type AuditAction =
   | "order_reassigned"
   | "order_unassigned"
   | "delivery_status_changed"
-  | "account_deletion_requested";
+  | "account_deletion_requested"
+  | "rider_registered"
+  | "rider_invite_created"
+  | "rider_duty_changed"
+  | "rider_settings_changed"
+  | "delivery_offer_rejected"
+  | "delivery_otp_failed";
 
 type RequestLike = { ip?: string; headers?: Record<string, string | string[] | undefined> } | undefined;
 

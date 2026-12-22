@@ -1,3 +1,4 @@
+import { describeDeliveryFeeRule, freeDeliveryFrom, MAX_DELIVERY_FEE_SLABS } from "@shared/delivery-fee";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { trpc } from "@/lib/trpc";
@@ -74,20 +75,42 @@ function ReportBody({ report, showSettlementForAllShops, parts = ALL_PARTS }: { 
 
 export type AdminReportSection = "dashboard" | "payments" | "reports" | "fee";
 
-/** Delivery fee rule (Settings). */
+/** Delivery charges (Settings): slabs, free-from amount and "first order free". */
 function DeliveryFeeForm() {
   const feeRule = trpc.commerce.deliveryFee.useQuery();
   const utils = trpc.useUtils();
-  const [fee, setFee] = useState("");
-  const [freeAbove, setFreeAbove] = useState("");
-  useEffect(() => { if (feeRule.data) { setFee(String(feeRule.data.fee)); setFreeAbove(String(feeRule.data.freeAbove)); } }, [feeRule.data]);
-  const saveFee = trpc.admin.brand.setDeliveryFee.useMutation({ onSuccess: data => { void utils.commerce.deliveryFee.invalidate(); toast.success(`Delivery fee saved: ₹${data.rule.fee} below ₹${data.rule.freeAbove}, free from ₹${data.rule.freeAbove}`); }, onError: error => toast.error(error.message) });
-  const submitFee = (event: FormEvent) => { event.preventDefault(); saveFee.mutate({ fee: Number(fee), freeAbove: Number(freeAbove) }); };
-  return <form onSubmit={submitFee} className="flex flex-wrap items-end gap-3 rounded-[1.5rem] border bg-card p-6">
-    <div className="min-w-48 flex-1"><p className="text-xs font-bold uppercase tracking-[.16em] text-primary">Delivery charges</p><h2 className="mt-1 flex items-center gap-2 font-editorial text-2xl font-semibold"><Truck className="h-5 w-5 text-primary" />Delivery fee</h2><p className="mt-1 text-sm text-muted-foreground">Charged on small orders. Delivery is free from the amount you set.</p></div>
-    <label className="text-xs font-semibold text-muted-foreground">Fee (₹)<Input value={fee} onChange={event => setFee(event.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" className="mt-1 w-24" aria-label="Delivery fee in rupees" /></label>
-    <label className="text-xs font-semibold text-muted-foreground">Free from (₹)<Input value={freeAbove} onChange={event => setFreeAbove(event.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" className="mt-1 w-28" aria-label="Free delivery from amount" /></label>
-    <Button type="submit" className="rounded-full" disabled={saveFee.isPending || fee === "" || freeAbove === ""}>{saveFee.isPending ? "Saving…" : "Save"}</Button>
+  const [slabs, setSlabs] = useState<Array<{ below: string; fee: string }>>([]);
+  const [firstOrderFree, setFirstOrderFree] = useState(true);
+  useEffect(() => {
+    if (!feeRule.data) return;
+    setSlabs(feeRule.data.slabs.map(slab => ({ below: String(slab.below), fee: String(slab.fee) })));
+    setFirstOrderFree(feeRule.data.firstOrderFree);
+  }, [feeRule.data]);
+  const saveFee = trpc.admin.brand.setDeliveryFee.useMutation({
+    onSuccess: data => { void utils.commerce.deliveryFee.invalidate(); toast.success(`Delivery charges saved. Free delivery from ₹${freeDeliveryFrom(data.rule)}.`); },
+    onError: error => toast.error(error.message),
+  });
+  const clean = slabs.map(slab => ({ below: Number(slab.below), fee: Number(slab.fee) }));
+  const valid = clean.length > 0 && clean.every(slab => slab.below > 0 && slab.fee >= 0 && slab.below.toString() !== "NaN");
+  const preview = valid ? describeDeliveryFeeRule({ slabs: [...clean].sort((a, b) => a.below - b.below), firstOrderFree }) : [];
+  const setSlab = (index: number, key: "below" | "fee", value: string) => setSlabs(current => current.map((slab, at) => at === index ? { ...slab, [key]: value.replace(/[^\d.]/g, "") } : slab));
+  const submitFee = (event: FormEvent) => { event.preventDefault(); if (valid) saveFee.mutate({ slabs: clean, firstOrderFree }); };
+
+  return <form onSubmit={submitFee} className="rounded-[1.5rem] border bg-card p-6">
+    <p className="text-xs font-bold uppercase tracking-[.16em] text-primary">Delivery charges</p>
+    <h2 className="mt-1 flex items-center gap-2 font-editorial text-2xl font-semibold"><Truck className="h-5 w-5 text-primary" />Delivery fee</h2>
+    <p className="mt-1 text-sm text-muted-foreground">Each row: a basket <b>below</b> this amount pays this fee. Above the last row, delivery is free.</p>
+    <label className="mt-4 flex items-center justify-between gap-3 rounded-xl border p-3 text-sm"><span><span className="font-semibold">First order: free delivery</span><span className="block text-xs text-muted-foreground">A customer's very first order has no delivery charge.</span></span><input type="checkbox" className="h-5 w-5 accent-emerald-600" checked={firstOrderFree} onChange={event => setFirstOrderFree(event.target.checked)} /></label>
+    <div className="mt-4 space-y-2">
+      {slabs.map((slab, index) => <div key={index} className="flex flex-wrap items-end gap-2">
+        <label className="text-xs font-semibold text-muted-foreground">Basket below (₹)<Input value={slab.below} onChange={event => setSlab(index, "below", event.target.value)} inputMode="decimal" className="mt-1 w-28" aria-label={`Slab ${index + 1} basket below`} /></label>
+        <label className="text-xs font-semibold text-muted-foreground">Delivery fee (₹)<Input value={slab.fee} onChange={event => setSlab(index, "fee", event.target.value)} inputMode="decimal" className="mt-1 w-24" aria-label={`Slab ${index + 1} fee`} /></label>
+        {slabs.length > 1 && <Button type="button" variant="ghost" className="rounded-full text-rose-700" onClick={() => setSlabs(current => current.filter((_, at) => at !== index))}>Remove</Button>}
+      </div>)}
+      {slabs.length < MAX_DELIVERY_FEE_SLABS && <Button type="button" variant="outline" size="sm" className="rounded-full" onClick={() => setSlabs(current => [...current, { below: "", fee: "" }])}>+ Add slab</Button>}
+    </div>
+    {preview.length > 0 && <ul className="mt-4 space-y-1 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-950">{preview.map(line => <li key={line}>{line}</li>)}</ul>}
+    <Button type="submit" className="mt-4 rounded-full" disabled={saveFee.isPending || !valid}>{saveFee.isPending ? "Saving…" : "Save delivery charges"}</Button>
   </form>;
 }
 

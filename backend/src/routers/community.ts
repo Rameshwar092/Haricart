@@ -16,13 +16,17 @@ import { isOwnerPhone } from "../_core/env";
 import { legacyPhoneVariants, normalizePhone } from "@shared/phone";
 import { ORDER_STATUSES, ORDER_STATUS_LABEL, canCustomerCancel, canMarkItemsOutOfStock, canRoleAdvanceOrder, canStaffCancel, isAllowedOrderTransition, isOrderClosed, recalculateOrderTotals, type OrderStatus } from "@shared/order-flow";
 import { hashResidentPassword } from "../password";
-import { isFirebaseConfigured, verifyFirebasePhoneToken } from "../_core/firebaseAuth";
 import { blockedAccountMessage, canAccountSignIn } from "@shared/delivery-flow";
 import { writeAuditLog } from "../audit";
 import { MAX_PRODUCT_IMAGES, normalizeProductImages } from "@shared/product-images";
 import { formatDeliveryAddress, hasCompleteDeliveryAddress, shortUnitLabel, validateDeliveryAddress } from "@shared/delivery-address";
 import { computeDeliveryFee } from "@shared/delivery-fee";
-import { getDeliveryFeeRule } from "../delivery-fee-settings";
+import { getDeliveryFeeRule, isFirstOrder } from "../delivery-fee-settings";
+import { getServiceArea } from "../rider-settings";
+import { dispatchOrder } from "../rider-dispatch";
+import { distanceMeters, formatDistance, isValidLatLng } from "@shared/geo";
+import { serviceAreaConfigured } from "@shared/rider";
+import { randomInt } from "node:crypto";
 import { buildSalesReport } from "../reports";
 
 
@@ -58,7 +62,72 @@ function getTwilioConfig() {
   return { serviceSid, authorization: `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString("base64")}` };
 }
 
-/** Twilio and Firebase use E.164 (+91XXXXXXXXXX); so does HariCart everywhere. */
+/**
+ * Checks an SMS OTP (Twilio Verify; in development the test code 1234). Throws a clear error if wrong.
+ * Used by customer/rider login and by the rider registration form.
+ */
+export async function verifyOtpCode(phone: string, code: string) {
+  const input = { phone, code };
+  const twilio = getTwilioConfig();
+  const simulation = isOtpSimulationAllowed();
+  const acceptSimulationCode = () => {
+    if (simulation && input.code === SIMULATION_OTP) return;
+    throw new TRPCError({ code: "BAD_REQUEST", message: simulation ? "That verification code is not valid. In Simulation Mode, use 1234." : "That verification code is not valid." });
+  };
+  if (twilio) {
+    let approved = false;
+    let reachable = true;
+    try {
+      const body = new URLSearchParams({ To: toE164(input.phone), Code: input.code });
+      const response = await fetch(`https://verify.twilio.com/v2/Services/${twilio.serviceSid}/VerificationCheck`, { method: "POST", headers: { Authorization: twilio.authorization, "Content-Type": "application/x-www-form-urlencoded" }, body, signal: AbortSignal.timeout(10_000) });
+      const result = await response.json().catch(() => ({})) as { status?: string; code?: number; message?: string };
+      approved = response.ok && result.status === "approved";
+      if (!approved && !simulation) {
+        if (response.ok) console.warn("[OTP] Twilio: wrong code entered.");
+        else console.warn(`[OTP] Twilio check returned ${response.status} (code ${result.code ?? "?"}): ${result.message ?? ""}`);
+        const message = twilioCheckErrorMessage(response.status, result.code);
+        if (message) throw new TRPCError({ code: "BAD_REQUEST", message });
+      }
+    } catch (err) {
+      if (err instanceof TRPCError) throw err;
+      reachable = false;
+      console.warn("[OTP] Twilio verification check failed.", err);
+    }
+    if (!approved) {
+      if (!reachable && !simulation) throw new TRPCError({ code: "BAD_GATEWAY", message: "Unable to verify the code right now. Please try again." });
+      acceptSimulationCode();
+    }
+  } else {
+    if (!simulation) throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "OTP service is not available right now. Please try again later." });
+    acceptSimulationCode();
+  }
+
+  return { twilio: Boolean(twilio) };
+}
+
+/**
+ * Friendly messages for Twilio Verify errors when SENDING the OTP (see twilio.com/docs/api/errors).
+ * Returns null for unknown errors (the caller then shows a general message).
+ */
+export function twilioSendErrorMessage(code: number | undefined): string | null {
+  switch (code) {
+    case 60200: case 21211: case 21614: return "This mobile number does not look right. Please check it and try again.";
+    case 60203: return "Too many OTP requests for this number. Please wait 10 minutes and try again.";
+    case 60205: return "This number cannot receive SMS. Please use a mobile number.";
+    case 60410: case 60605: return "OTP cannot be sent to this number right now. Please contact the HariCart owner.";
+    case 21608: return "OTP cannot be sent to this number yet (the SMS account is still in trial mode). Please contact the HariCart owner.";
+    default: return null;
+  }
+}
+
+/** Friendly messages for Twilio Verify errors when CHECKING the code. */
+export function twilioCheckErrorMessage(status: number, code: number | undefined): string | null {
+  if (code === 60202) return "Too many wrong codes. Please request a new OTP.";
+  if (status === 404 || code === 20404) return "This OTP has expired. Please request a new one.";
+  return null;
+}
+
+/** Twilio uses E.164 (+91XXXXXXXXXX); so does HariCart everywhere. */
 export const toE164 = normalizePhone;
 
 const orderStatusSchema = z.enum(ORDER_STATUSES);
@@ -285,7 +354,7 @@ export const communityRouter = router({
       const { passwordHash: _passwordHash, ...safeProfile } = profile;
       return safeProfile;
     }),
-    otpAvailability: publicProcedure.query(() => ({ provider: isFirebaseConfigured() ? "firebase" as const : isTwilioConfigured() ? "twilio" as const : "simulation" as const, configured: isFirebaseConfigured() || isTwilioConfigured(), simulation: isOtpSimulationAllowed() })),
+    otpAvailability: publicProcedure.query(() => ({ provider: isTwilioConfigured() ? "twilio" as const : "simulation" as const, configured: isTwilioConfigured(), simulation: isOtpSimulationAllowed() })),
     requestOtp: publicProcedure.input(z.object({ phone: phoneSchema })).mutation(async ({ input }) => {
       const twilio = getTwilioConfig();
       if (!twilio) {
@@ -297,57 +366,20 @@ export const communityRouter = router({
       try {
         const response = await fetch(`https://verify.twilio.com/v2/Services/${twilio.serviceSid}/Verifications`, { method: "POST", headers: { Authorization: twilio.authorization, "Content-Type": "application/x-www-form-urlencoded" }, body, signal: AbortSignal.timeout(10_000) });
         if (response.ok) return { success: true, simulated: false };
-        console.warn(`[OTP] Twilio returned ${response.status}.`);
+        const problem = await response.json().catch(() => ({})) as { code?: number; message?: string };
+        console.warn(`[OTP] Twilio returned ${response.status} (code ${problem.code ?? "?"}): ${problem.message ?? ""}`);
+        const message = twilioSendErrorMessage(problem.code);
+        if (message) throw new TRPCError({ code: "BAD_REQUEST", message });
       } catch (err) {
+        if (err instanceof TRPCError) throw err;
         console.warn("[OTP] Twilio request failed.", err);
       }
       if (isOtpSimulationAllowed()) return { success: true, simulated: true };
       throw new TRPCError({ code: "BAD_GATEWAY", message: "We could not send the OTP right now. Please check the number and try again in a minute." });
     }),
     confirmOtp: publicProcedure.input(z.object({ phone: phoneSchema, code: z.string().trim().min(4).max(10), purpose: loginPurposeSchema })).mutation(async ({ ctx, input }) => {
-      const twilio = getTwilioConfig();
-      const simulation = isOtpSimulationAllowed();
-      const acceptSimulationCode = () => {
-        if (simulation && input.code === SIMULATION_OTP) return;
-        throw new TRPCError({ code: "BAD_REQUEST", message: simulation ? "That verification code is not valid. In Simulation Mode, use 1234." : "That verification code is not valid." });
-      };
-      if (twilio) {
-        let approved = false;
-        let reachable = true;
-        try {
-          const body = new URLSearchParams({ To: toE164(input.phone), Code: input.code });
-          const response = await fetch(`https://verify.twilio.com/v2/Services/${twilio.serviceSid}/VerificationCheck`, { method: "POST", headers: { Authorization: twilio.authorization, "Content-Type": "application/x-www-form-urlencoded" }, body, signal: AbortSignal.timeout(10_000) });
-          const result = await response.json().catch(() => ({})) as { status?: string };
-          approved = response.ok && result.status === "approved";
-        } catch (err) {
-          reachable = false;
-          console.warn("[OTP] Twilio verification check failed.", err);
-        }
-        if (!approved) {
-          if (!reachable && !simulation) throw new TRPCError({ code: "BAD_GATEWAY", message: "Unable to verify the code right now. Please try again." });
-          acceptSimulationCode();
-        }
-      } else {
-        if (!simulation) throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "OTP service is not available right now. Please try again later." });
-        acceptSimulationCode();
-      }
-
+      const { twilio } = await verifyOtpCode(input.phone, input.code);
       return recordVerifiedPhone(ctx, input.phone, twilio ? "Phone verified through SMS OTP." : "Phone verified (simulation).", input.purpose);
-    }),
-    /** Firebase phone OTP: the browser verifies the code with Firebase and sends us the ID token. */
-    firebaseVerify: publicProcedure.input(z.object({ phone: phoneSchema, idToken: z.string().min(100).max(5000), purpose: loginPurposeSchema })).mutation(async ({ ctx, input }) => {
-      if (!isFirebaseConfigured()) throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "OTP service is not available right now. Please try again later." });
-      let claims;
-      try {
-        claims = await verifyFirebasePhoneToken(input.idToken);
-      } catch (error) {
-        console.warn("[OTP] Firebase token rejected:", error instanceof Error ? error.message : error);
-        throw new TRPCError({ code: "UNAUTHORIZED", message: "We could not confirm your OTP. Please request a new one and try again." });
-      }
-      if (claims.phoneNumber !== toE164(input.phone)) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "The verified number does not match the number you entered." });
-      }
-      return recordVerifiedPhone(ctx, input.phone, "Phone verified through Firebase SMS OTP.", input.purpose);
     }),
     updateAddress: protectedProcedure
       .input(z.object({
@@ -426,7 +458,7 @@ export const communityRouter = router({
      * Needs a mobile number already confirmed with OTP. Saving it unlocks checkout (no owner approval).
      */
     saveDeliveryAddress: protectedProcedure
-      .input(z.object({ fullName: z.string().max(200), houseNumber: z.string().max(64).optional(), flatNumber: z.string().max(64).optional(), society: z.string().max(200), area: z.string().max(200), pinCode: z.string().max(12), fullAddress: z.string().max(600) }))
+      .input(z.object({ fullName: z.string().max(200), houseNumber: z.string().max(64).optional(), flatNumber: z.string().max(64).optional(), society: z.string().max(200), area: z.string().max(200), pinCode: z.string().max(12), fullAddress: z.string().max(600), latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional(), accuracyMeters: z.number().min(0).max(100000).optional() }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "customer" && ctx.user.role !== "user") throw new TRPCError({ code: "FORBIDDEN", message: "Only customer accounts have a delivery address." });
         const db = await getDb();
@@ -436,6 +468,14 @@ export const communityRouter = router({
         const address = checked.value;
         const profile = await getResidentProfileByUserId(ctx.user.id);
         if (!profile?.phone || !profile.phoneVerifiedAt) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Please log in with your mobile number and OTP first." });
+        // Strict service area (default 2 KM): checked here on the server with the GPS point from the phone.
+        const area = await getServiceArea();
+        const point = input.latitude !== undefined && input.longitude !== undefined ? { latitude: input.latitude, longitude: input.longitude } : null;
+        if (serviceAreaConfigured(area)) {
+          if (!point || !isValidLatLng(point)) throw new TRPCError({ code: "BAD_REQUEST", message: "Tap “Use my current location” so we can check that you are inside our delivery area." });
+          const away = distanceMeters({ latitude: area.latitude, longitude: area.longitude }, point);
+          if (away > area.radiusKm * 1000) throw new TRPCError({ code: "BAD_REQUEST", message: `Sorry, HariCart delivers only within ${area.radiusKm} km of the shop. Your location is ${formatDistance(away)} away.` });
+        }
         const flatNumber = address.flatNumber ? address.flatNumber.toUpperCase() : null;
         const values = {
           fullName: address.fullName,
@@ -450,6 +490,7 @@ export const communityRouter = router({
           verificationStatus: "verified" as const,
           verifiedAt: profile.verifiedAt ?? new Date(),
           verificationNote: "Mobile verified with OTP; delivery address added by the customer.",
+          ...(point && isValidLatLng(point) ? { latitude: point.latitude.toFixed(7), longitude: point.longitude.toFixed(7), locationAccuracyMeters: input.accuracyMeters === undefined ? null : Math.round(input.accuracyMeters), locationCapturedAt: new Date() } : {}),
         };
         await db.update(residentProfiles).set(values).where(eq(residentProfiles.userId, ctx.user.id));
         if (!ctx.user.name) await db.update(users).set({ name: address.fullName }).where(eq(users.id, ctx.user.id));
@@ -716,6 +757,8 @@ export const communityRouter = router({
         rows = await db.select().from(orders).where(inArray(orders.shopId, ownedShops.map(shop => shop.id))).orderBy(desc(orders.createdAt)).limit(200);
       } else if (ctx.user.role === "admin") rows = await db.select().from(orders).orderBy(desc(orders.createdAt)).limit(200);
       else rows = await db.select().from(orders).where(eq(orders.customerUserId, ctx.user.id)).orderBy(desc(orders.createdAt));
+      // The door code is for the customer (and owner) only — riders and shops must never see it.
+      if (ctx.user.role === "delivery_boy" || ctx.user.role === "shop_owner") rows = rows.map(order => ({ ...order, deliveryOtp: null }));
       if (!rows.length) return rows.map(order => ({ ...order, items: [] }));
       const items = await db.select().from(orderItems).where(inArray(orderItems.orderId, rows.map(order => order.id)));
       const itemsByOrder = new Map<number, typeof items>();
@@ -748,6 +791,9 @@ export const communityRouter = router({
         paymentMethod: order.paymentMethod, paymentStatus: order.paymentStatus,
         subtotal: order.subtotal, deliveryFee: order.deliveryFee, total: order.total,
         deliveryAddress: order.deliveryAddress, apartmentUnit: order.apartmentUnit, cancelReason: order.cancelReason,
+        /** Customer tells this code to the rider at the door. Never sent to riders. */
+        deliveryOtp: order.status === "delivered" || order.status === "cancelled" ? null : order.deliveryOtp,
+        deliveryPhotoUrl: order.status === "delivered" ? order.deliveryPhotoUrl : null,
         placedAt: order.placedAt, confirmedAt: order.confirmedAt, packedAt: order.packedAt, outForDeliveryAt: order.outForDeliveryAt, deliveredAt: order.deliveredAt,
         items, partner, location,
       };
@@ -760,6 +806,14 @@ export const communityRouter = router({
       const resident = await getResidentProfileByUserId(ctx.user.id);
       // Blueprint: the delivery address is asked at the first order. No address yet → the app shows the address form.
       if (!resident || !hasCompleteDeliveryAddress(resident)) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Please add your delivery address to place the order." });
+      // Strict service area: the saved GPS point must still be inside the radius (the owner may have changed it).
+      const area = await getServiceArea();
+      const customerPoint = resident.latitude !== null && resident.longitude !== null ? { latitude: Number(resident.latitude), longitude: Number(resident.longitude) } : null;
+      if (serviceAreaConfigured(area)) {
+        if (!customerPoint) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Please update your delivery address with “Use my current location” to place the order." });
+        const away = distanceMeters({ latitude: area.latitude, longitude: area.longitude }, customerPoint);
+        if (away > area.radiusKm * 1000) throw new TRPCError({ code: "BAD_REQUEST", message: `Sorry, HariCart delivers only within ${area.radiusKm} km of the shop. Your saved location is ${formatDistance(away)} away.` });
+      }
       const cart = await getCustomerCart(input.cartId, ctx.user.id);
       if (!cart?.items.length) throw new TRPCError({ code: "BAD_REQUEST", message: "Your basket is empty." });
       const productHandles = Array.from(new Set(cart.items.map(item => item.productHandle)));
@@ -771,8 +825,11 @@ export const communityRouter = router({
       if (!shopId) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "No active shop is ready to accept orders." });
       const orderNumber = `SM-${Date.now().toString(36).toUpperCase()}-${ctx.user.id}`;
       const subtotal = cart.subtotal.amount;
-      // Delivery fee is worked out here on the server (₹20 below ₹150 by default), never trusted from the phone.
-      const deliveryFee = computeDeliveryFee(Number(subtotal), await getDeliveryFeeRule()).toFixed(2);
+      // Delivery fee is worked out here on the server (slabs + first order free), never trusted from the phone.
+      const feeRule = await getDeliveryFeeRule();
+      // First order of this customer: free delivery (checked again here, so it can't be used twice).
+      const firstOrder = feeRule.firstOrderFree ? await isFirstOrder(ctx.user.id) : false;
+      const deliveryFee = computeDeliveryFee(Number(subtotal), feeRule, { firstOrder }).toFixed(2);
       const total = (Number(subtotal) + Number(deliveryFee)).toFixed(2);
       const deliveryAddress = formatDeliveryAddress(resident);
       const paymentProvider = getOfflinePaymentProvider(input.paymentMethod);
@@ -790,7 +847,7 @@ export const communityRouter = router({
             if (getAffectedRows(stockUpdate) !== 1) throw new TRPCError({ code: "PRECONDITION_FAILED", message: `Sorry, ${item.productTitle} just sold out or has less stock left. Please update your basket.` });
           }
         }
-        const [created] = await tx.insert(orders).values({ orderNumber, customerUserId: ctx.user.id, shopId, apartmentUnit: resident.apartmentUnit, customerName: resident.fullName, deliveryAddress, status: "placed", paymentStatus: "pending", paymentMethod: input.paymentMethod, paymentProvider, subtotal, deliveryFee, total }).$returningId();
+        const [created] = await tx.insert(orders).values({ orderNumber, customerUserId: ctx.user.id, shopId, apartmentUnit: resident.apartmentUnit, customerName: resident.fullName, deliveryAddress, deliveryOtp: String(randomInt(1000, 10000)), ...(customerPoint ? { deliveryLatitude: customerPoint.latitude.toFixed(7), deliveryLongitude: customerPoint.longitude.toFixed(7) } : {}), dispatchState: "searching", status: "placed", paymentStatus: "pending", paymentMethod: input.paymentMethod, paymentProvider, subtotal, deliveryFee, total }).$returningId();
         if (!created?.id) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Unable to create the order." });
         await tx.insert(orderItems).values(cart.items.map(item => ({ orderId: created.id, catalogProductId: localProducts.find(product => product.handle === item.productHandle)?.id ?? null, title: item.productTitle, variantTitle: item.variantTitle, quantity: item.quantity, unitPrice: item.unitPrice.amount, lineTotal: item.lineTotal.amount })));
         await tx.insert(payments).values({ orderId: created.id, provider: paymentProvider, amount: total, currency: "INR", status: "pending" });
@@ -802,6 +859,8 @@ export const communityRouter = router({
       const notificationBody = `Order ${orderNumber} placed for Unit ${resident.apartmentUnit} · ₹${Number(total).toFixed(2)} · ${paymentLabel}.`;
       await db.insert(notifications).values(recipients.map(recipient => ({ userId: recipient.userId, orderId: order.id, audienceRole: recipient.audienceRole, title: "Order placed", body: notificationBody, actionUrl: "/orders" })));
       await sendOwnerOrderSms({ orderNumber, amount: total, apartmentUnit: resident.apartmentUnit });
+      // Offer the new order to the nearest on-duty rider (runs in the background).
+      void dispatchOrder(order.id).catch(error => console.warn("[Dispatch] first offer failed:", error instanceof Error ? error.message : error));
       return { success: true, orderId: order.id, orderNumber, paymentMethod: input.paymentMethod, paymentStatus: "pending" as const, subtotal, deliveryFee, total };
     }),
     recordPayment: protectedProcedure.input(z.object({ orderId: z.number().int().positive(), status: z.enum(["paid", "failed"]), providerReference: z.string().trim().max(255).optional() })).mutation(async ({ ctx, input }) => {

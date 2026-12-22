@@ -1,14 +1,18 @@
 import { normalizePhone } from "@shared/phone";
 import { TRPCError } from "@trpc/server";
 import { alias } from "drizzle-orm/mysql-core";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { appSettings, auditLogs, banners, catalogProducts, categories, commissions, communityInvites, deliveryAssignments, deliveryPartners, notifications, orderItems, orders, payments, residentProfiles, shops, users, vehicleServiceRequests } from "../../drizzle/schema";
+import { appSettings, auditLogs, deliveryLocations, riderInvites, banners, catalogProducts, categories, commissions, communityInvites, deliveryAssignments, deliveryPartners, notifications, orderItems, orders, payments, residentProfiles, shops, users, vehicleServiceRequests } from "../../drizzle/schema";
 import { getDb } from "../db";
 import { isOwnerPhone } from "../_core/env";
 import { ADMIN_SETTABLE_ACCOUNT_STATUSES } from "@shared/delivery-flow";
 import { writeAuditLog } from "../audit";
 import { saveDeliveryFeeRule } from "../delivery-fee-settings";
+import { getRiderRules, getServiceArea, saveRiderRules, saveServiceArea } from "../rider-settings";
+import { releaseRiderOffers } from "../rider-dispatch";
+import { isValidLatLng } from "@shared/geo";
+import { randomBytes } from "node:crypto";
 import { buildDashboardTiles, buildSalesReport } from "../reports";
 import { assignOrder, releaseOpenOrders, requireDb, sendNotifications, unassignOrder } from "../delivery-service";
 import { getResidentPhoneOpenId } from "./community";
@@ -121,7 +125,7 @@ export const adminRouter = router({
     deliveryCandidates: adminProcedure.query(async () => {
       const db = await getDb();
       if (!db) return [];
-      return db.select({ id: users.id, name: sql<string>`coalesce(${deliveryPartners.fullName}, ${users.name})`, phone: deliveryPartners.phone }).from(users).leftJoin(deliveryPartners, eq(deliveryPartners.userId, users.id)).where(and(eq(users.role, "delivery_boy"), eq(users.accountStatus, "active")));
+      return db.select({ id: users.id, name: sql<string>`coalesce(${deliveryPartners.fullName}, ${users.name})`, phone: deliveryPartners.phone }).from(users).leftJoin(deliveryPartners, eq(deliveryPartners.userId, users.id)).where(and(eq(users.role, "delivery_boy"), eq(users.accountStatus, "active"), eq(deliveryPartners.onDuty, true)));
     }),
     assignDelivery: adminProcedure.input(z.object({ orderId: z.number().int().positive(), deliveryUserId: z.number().int().positive(), reason: z.string().trim().max(255).optional() })).mutation(async ({ ctx, input }) => assignOrder({ ...input, actor: { id: ctx.user.id, role: ctx.user.role }, req: ctx.req as never })),
     shops: adminProcedure.query(async () => { const db = await getDb(); return db ? db.select().from(shops).orderBy(desc(shops.createdAt)) : []; }),
@@ -159,8 +163,9 @@ export const adminRouter = router({
       if (!db) return [];
       const rows = await db.select({
         userId: users.id, userName: users.name, accountStatus: users.accountStatus, lastSignedIn: users.lastSignedIn, createdAt: users.createdAt,
+        photoUrl: deliveryPartners.photoUrl, vehicleType: deliveryPartners.vehicleType, licenceNumber: deliveryPartners.licenceNumber, vehicleNumber: deliveryPartners.vehicleNumber, address: deliveryPartners.address, emergencyContactName: deliveryPartners.emergencyContactName, emergencyContactPhone: deliveryPartners.emergencyContactPhone, registrationSource: deliveryPartners.registrationSource, onDuty: deliveryPartners.onDuty, dutyChangedAt: deliveryPartners.dutyChangedAt, locationUpdatedAt: deliveryLocations.updatedAt,
         fullName: deliveryPartners.fullName, phone: deliveryPartners.phone, notes: deliveryPartners.notes, activatedAt: deliveryPartners.activatedAt, statusReason: deliveryPartners.statusReason, statusChangedAt: deliveryPartners.statusChangedAt,
-      }).from(users).leftJoin(deliveryPartners, eq(deliveryPartners.userId, users.id)).where(eq(users.role, "delivery_boy")).orderBy(desc(users.createdAt));
+      }).from(users).leftJoin(deliveryPartners, eq(deliveryPartners.userId, users.id)).leftJoin(deliveryLocations, eq(deliveryLocations.userId, users.id)).where(eq(users.role, "delivery_boy")).orderBy(desc(users.createdAt));
       if (!rows.length) return [];
       const counts = await db.select({
         deliveryUserId: orders.deliveryUserId,
@@ -169,7 +174,7 @@ export const adminRouter = router({
       }).from(orders).where(inArray(orders.deliveryUserId, rows.map(row => row.userId))).groupBy(orders.deliveryUserId);
       return rows.map(row => {
         const count = counts.find(item => item.deliveryUserId === row.userId);
-        return { userId: row.userId, name: row.fullName || row.userName || `Delivery partner #${row.userId}`, phone: row.phone, notes: row.notes, accountStatus: row.accountStatus, lastSignedIn: row.lastSignedIn, createdAt: row.createdAt, activatedAt: row.activatedAt, statusReason: row.statusReason, statusChangedAt: row.statusChangedAt, activeOrders: Number(count?.active || 0), deliveredOrders: Number(count?.delivered || 0) };
+        return { photoUrl: row.photoUrl, vehicleType: row.vehicleType, licenceNumber: row.licenceNumber, vehicleNumber: row.vehicleNumber, address: row.address, emergencyContactName: row.emergencyContactName, emergencyContactPhone: row.emergencyContactPhone, registrationSource: row.registrationSource, onDuty: Boolean(row.onDuty) && row.accountStatus === "active", dutyChangedAt: row.dutyChangedAt, locationUpdatedAt: row.locationUpdatedAt, userId: row.userId, name: row.fullName || row.userName || `Delivery partner #${row.userId}`, phone: row.phone, notes: row.notes, accountStatus: row.accountStatus, lastSignedIn: row.lastSignedIn, createdAt: row.createdAt, activatedAt: row.activatedAt, statusReason: row.statusReason, statusChangedAt: row.statusChangedAt, activeOrders: Number(count?.active || 0), deliveredOrders: Number(count?.delivered || 0) };
       });
     }),
     /** Creates the delivery boy's own account. It stays "waiting" until the owner activates it. */
@@ -213,20 +218,94 @@ export const adminRouter = router({
       if (target.accountStatus === input.status) throw new TRPCError({ code: "BAD_REQUEST", message: `This account is already ${input.status}.` });
       const now = new Date();
       await db.update(users).set({ accountStatus: input.status }).where(eq(users.id, target.id));
-      await db.update(deliveryPartners).set({ statusReason: input.reason || null, statusChangedAt: now, ...(input.status === "active" ? { activatedByUserId: ctx.user.id, activatedAt: now } : {}) }).where(eq(deliveryPartners.userId, target.id));
+      await db.update(deliveryPartners).set({ statusReason: input.reason || null, statusChangedAt: now, ...(target.accountStatus === "pending" && (input.status === "active" || input.status === "rejected") ? { reviewedByUserId: ctx.user.id, reviewedAt: now } : {}), ...(input.status !== "active" ? { onDuty: false } : {}), ...(input.status === "active" ? { activatedByUserId: ctx.user.id, activatedAt: now } : {}) }).where(eq(deliveryPartners.userId, target.id));
       await writeAuditLog({ actor: { id: ctx.user.id, role: ctx.user.role }, action: "account_status_changed", targetUserId: target.id, details: { from: target.accountStatus, to: input.status, reason: input.reason || null }, req: ctx.req as never });
       let released = { released: 0, stillOutForDelivery: 0 };
-      if (input.status !== "active") released = await releaseOpenOrders(db, target.id, { id: ctx.user.id, role: ctx.user.role }, `Delivery boy ${input.status}`, ctx.req as never);
+      if (input.status !== "active") {
+        released = await releaseOpenOrders(db, target.id, { id: ctx.user.id, role: ctx.user.role }, `Delivery boy ${input.status}`, ctx.req as never);
+        await releaseRiderOffers(target.id);
+      }
       if (input.status === "active") await sendNotifications(db, [{ userId: target.id, role: "delivery_boy" }], { title: "Your delivery account is active", body: "The owner activated your HariCart delivery account. You will get orders here.", type: "account" });
       return { success: true, status: input.status, ...released };
     }),
     assign: adminProcedure.input(z.object({ orderId: z.number().int().positive(), deliveryUserId: z.number().int().positive(), reason: z.string().trim().max(255).optional() })).mutation(async ({ ctx, input }) => assignOrder({ ...input, actor: { id: ctx.user.id, role: ctx.user.role }, req: ctx.req as never })),
     unassign: adminProcedure.input(z.object({ orderId: z.number().int().positive(), reason: z.string().trim().max(255).optional() })).mutation(async ({ ctx, input }) => unassignOrder({ ...input, actor: { id: ctx.user.id, role: ctx.user.role }, req: ctx.req as never })),
+    /** Rider Registration Links the owner shares on WhatsApp / SMS (valid for a number of days). */
+    createInvite: adminProcedure.input(z.object({ days: z.number().int().min(1).max(30).default(7) }).optional()).mutation(async ({ ctx, input }) => {
+      const db = await requireDb();
+      const token = randomBytes(24).toString("hex");
+      const expiresAt = new Date(Date.now() + (input?.days ?? 7) * 24 * 60 * 60 * 1000);
+      await db.insert(riderInvites).values({ token, createdByUserId: ctx.user.id, expiresAt });
+      await writeAuditLog({ actor: { id: ctx.user.id, role: ctx.user.role }, action: "rider_invite_created", details: { days: input?.days ?? 7 }, req: ctx.req as never });
+      return { token, path: `/rider/register/${token}`, expiresAt };
+    }),
+    invites: adminProcedure.query(async () => {
+      const db = await getDb();
+      if (!db) return [];
+      return db.select({ id: riderInvites.id, token: riderInvites.token, expiresAt: riderInvites.expiresAt, registrations: riderInvites.registrations, createdAt: riderInvites.createdAt })
+        .from(riderInvites).where(and(isNull(riderInvites.revokedAt), gt(riderInvites.expiresAt, new Date()))).orderBy(desc(riderInvites.createdAt)).limit(20);
+    }),
+    revokeInvite: adminProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ input }) => {
+      const db = await requireDb();
+      await db.update(riderInvites).set({ revokedAt: new Date() }).where(eq(riderInvites.id, input.id));
+      return { success: true };
+    }),
+    /** Rider numbers for the Admin dashboard. */
+    stats: adminProcedure.query(async () => {
+      const db = await getDb();
+      const empty = { total: 0, pending: 0, approved: 0, rejected: 0, suspended: 0, dutyOn: 0, dutyOff: 0, activeDeliveries: 0, completedDeliveries: 0 };
+      if (!db) return empty;
+      const [riders] = await db.select({
+        total: sql<number>`count(*)`,
+        pending: sql<number>`coalesce(sum(case when ${users.accountStatus} = 'pending' then 1 else 0 end), 0)`,
+        approved: sql<number>`coalesce(sum(case when ${users.accountStatus} = 'active' then 1 else 0 end), 0)`,
+        rejected: sql<number>`coalesce(sum(case when ${users.accountStatus} = 'rejected' then 1 else 0 end), 0)`,
+        suspended: sql<number>`coalesce(sum(case when ${users.accountStatus} in ('suspended', 'deactivated') then 1 else 0 end), 0)`,
+        dutyOn: sql<number>`coalesce(sum(case when ${users.accountStatus} = 'active' and ${deliveryPartners.onDuty} = true then 1 else 0 end), 0)`,
+      }).from(users).leftJoin(deliveryPartners, eq(deliveryPartners.userId, users.id)).where(eq(users.role, "delivery_boy"));
+      const [deliveries] = await db.select({
+        active: sql<number>`coalesce(sum(case when ${orders.status} not in ('delivered', 'cancelled') then 1 else 0 end), 0)`,
+        completed: sql<number>`coalesce(sum(case when ${orders.status} = 'delivered' then 1 else 0 end), 0)`,
+      }).from(orders).where(sql`${orders.deliveryUserId} is not null`);
+      const approved = Number(riders?.approved || 0);
+      const dutyOn = Number(riders?.dutyOn || 0);
+      return { total: Number(riders?.total || 0), pending: Number(riders?.pending || 0), approved, rejected: Number(riders?.rejected || 0), suspended: Number(riders?.suspended || 0), dutyOn, dutyOff: approved - dutyOn, activeDeliveries: Number(deliveries?.active || 0), completedDeliveries: Number(deliveries?.completed || 0) };
+    }),
+    /** Where Duty ON riders are (from their phones' location sharing) + the service area. */
+    locations: adminProcedure.query(async () => {
+      const db = await getDb();
+      const area = await getServiceArea();
+      if (!db) return { area, riders: [] };
+      const riders = await db.select({ userId: users.id, name: deliveryPartners.fullName, photoUrl: deliveryPartners.photoUrl, latitude: deliveryLocations.latitude, longitude: deliveryLocations.longitude, accuracyMeters: deliveryLocations.accuracyMeters, updatedAt: deliveryLocations.updatedAt })
+        .from(users).innerJoin(deliveryPartners, eq(deliveryPartners.userId, users.id)).innerJoin(deliveryLocations, eq(deliveryLocations.userId, users.id))
+        .where(and(eq(users.role, "delivery_boy"), eq(users.accountStatus, "active"), eq(deliveryPartners.onDuty, true)));
+      return { area, riders: riders.map(rider => ({ ...rider, latitude: Number(rider.latitude), longitude: Number(rider.longitude) })) };
+    }),
+    /** One rider's delivery history. */
+    riderHistory: adminProcedure.input(z.object({ userId: z.number().int().positive() })).query(async ({ input }) => {
+      const db = await getDb();
+      if (!db) return [];
+      return db.select({ id: orders.id, orderNumber: orders.orderNumber, status: orders.status, total: orders.total, riderPayout: orders.riderPayout, deliveredAt: orders.deliveredAt, apartmentUnit: orders.apartmentUnit, deliveryPhotoUrl: orders.deliveryPhotoUrl })
+        .from(orders).where(eq(orders.deliveryUserId, input.userId)).orderBy(desc(orders.createdAt)).limit(50);
+    }),
+    /** Service area (shop location + radius, default 2 KM) and automatic assignment rules. */
+    riderSettings: adminProcedure.query(async () => ({ area: await getServiceArea(), rules: await getRiderRules() })),
+    setServiceArea: adminProcedure.input(z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), radiusKm: z.number().min(0.2).max(50), label: z.string().trim().max(120).optional() })).mutation(async ({ ctx, input }) => {
+      if (!isValidLatLng(input)) throw new TRPCError({ code: "BAD_REQUEST", message: "Enter a valid shop location." });
+      const area = await saveServiceArea({ latitude: input.latitude, longitude: input.longitude, radiusKm: input.radiusKm, label: input.label || "" }, ctx.user.id);
+      await writeAuditLog({ actor: { id: ctx.user.id, role: ctx.user.role }, action: "rider_settings_changed", details: { setting: "service_area", radiusKm: area.radiusKm }, req: ctx.req as never });
+      return area;
+    }),
+    setRiderRules: adminProcedure.input(z.object({ autoAssign: z.boolean(), offerTimeoutSeconds: z.number().int().min(20).max(600), maxActiveOrders: z.number().int().min(1).max(5), payoutPerDelivery: z.number().min(0).max(500), locationFreshMinutes: z.number().int().min(1).max(30) })).mutation(async ({ ctx, input }) => {
+      const rules = await saveRiderRules(input, ctx.user.id);
+      await writeAuditLog({ actor: { id: ctx.user.id, role: ctx.user.role }, action: "rider_settings_changed", details: { setting: "rider_rules", ...rules }, req: ctx.req as never });
+      return rules;
+    }),
     /** Orders for the assignment board: everything still open, plus the latest deliveries. */
     board: adminProcedure.query(async () => {
       const db = await getDb();
       if (!db) return { open: [], delivered: [] };
-      const columns = { id: orders.id, orderNumber: orders.orderNumber, apartmentUnit: orders.apartmentUnit, status: orders.status, deliveryStatus: orders.deliveryStatus, deliveryUserId: orders.deliveryUserId, total: orders.total, paymentMethod: orders.paymentMethod, paymentStatus: orders.paymentStatus, placedAt: orders.placedAt, assignedAt: orders.assignedAt, acceptedAt: orders.acceptedAt, pickedUpAt: orders.pickedUpAt, outForDeliveryAt: orders.outForDeliveryAt, deliveredAt: orders.deliveredAt, deliveryBoyName: sql<string | null>`coalesce(${deliveryPartners.fullName}, ${users.name})` };
+      const columns = { dispatchState: orders.dispatchState, deliveryPhotoUrl: orders.deliveryPhotoUrl, id: orders.id, orderNumber: orders.orderNumber, apartmentUnit: orders.apartmentUnit, status: orders.status, deliveryStatus: orders.deliveryStatus, deliveryUserId: orders.deliveryUserId, total: orders.total, paymentMethod: orders.paymentMethod, paymentStatus: orders.paymentStatus, placedAt: orders.placedAt, assignedAt: orders.assignedAt, acceptedAt: orders.acceptedAt, pickedUpAt: orders.pickedUpAt, outForDeliveryAt: orders.outForDeliveryAt, deliveredAt: orders.deliveredAt, deliveryBoyName: sql<string | null>`coalesce(${deliveryPartners.fullName}, ${users.name})` };
       const open = await db.select(columns).from(orders).leftJoin(users, eq(users.id, orders.deliveryUserId)).leftJoin(deliveryPartners, eq(deliveryPartners.userId, orders.deliveryUserId)).where(sql`${orders.status} not in ('delivered', 'cancelled')`).orderBy(desc(orders.placedAt)).limit(100);
       const delivered = await db.select(columns).from(orders).leftJoin(users, eq(users.id, orders.deliveryUserId)).leftJoin(deliveryPartners, eq(deliveryPartners.userId, orders.deliveryUserId)).where(eq(orders.status, "delivered")).orderBy(desc(orders.deliveredAt)).limit(20);
       return { open, delivered };
@@ -287,8 +366,15 @@ export const adminRouter = router({
     saveBanner: adminProcedure.input(bannerInput).mutation(async ({ input }) => { const db = await getDb(); if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" }); const values = { title: input.title, subtitle: input.subtitle || null, imageUrl: input.imageUrl || null, actionUrl: input.actionUrl || null, isActive: input.isActive, displayOrder: input.displayOrder }; if (input.id) await db.update(banners).set(values).where(eq(banners.id, input.id)); else await db.insert(banners).values(values); return { success: true }; }),
     deleteBanner: adminProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ input }) => { const db = await getDb(); if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" }); await db.delete(banners).where(eq(banners.id, input.id)); return { success: true }; }),
     saveSetting: adminProcedure.input(z.object({ key: z.string().min(2).max(100), value: z.string().max(2000) })).mutation(async ({ ctx, input }) => { const db = await getDb(); if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" }); await db.insert(appSettings).values({ settingKey: input.key, settingValue: input.value, updatedByUserId: ctx.user.id }).onDuplicateKeyUpdate({ set: { settingValue: input.value, updatedByUserId: ctx.user.id } }); return { success: true }; }),
-    /** Delivery fee rule: fee for small orders and the basket value from which delivery is free. */
-    setDeliveryFee: adminProcedure.input(z.object({ fee: z.number().min(0).max(500), freeAbove: z.number().min(0).max(100000) })).mutation(async ({ ctx, input }) => ({ success: true, rule: await saveDeliveryFeeRule(input, ctx.user.id) })),
+    /** Delivery charges: slabs ("basket below ₹X pays ₹Y"), free from the last slab, and first order free. */
+    setDeliveryFee: adminProcedure.input(z.object({
+      slabs: z.array(z.object({ below: z.number().min(1).max(100000), fee: z.number().min(0).max(500) })).min(1).max(6),
+      firstOrderFree: z.boolean(),
+    })).mutation(async ({ ctx, input }) => {
+      const sorted = [...input.slabs].sort((a, b) => a.below - b.below);
+      if (new Set(sorted.map(slab => slab.below)).size !== sorted.length) throw new TRPCError({ code: "BAD_REQUEST", message: "Two slabs have the same amount. Each slab needs a different \"below\" amount." });
+      return { success: true, rule: await saveDeliveryFeeRule({ slabs: sorted, firstOrderFree: input.firstOrderFree }, ctx.user.id) };
+    }),
     setSplashDuration: adminProcedure.input(z.object({ durationMs: z.number().int().min(MIN_SPLASH_DURATION_MS).max(MAX_SPLASH_DURATION_MS) })).mutation(async ({ ctx, input }) => { const db = await getDb(); if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" }); const durationMs = clampSplashDuration(input.durationMs); await db.insert(appSettings).values({ settingKey: SPLASH_DURATION_SETTING_KEY, settingValue: String(durationMs), updatedByUserId: ctx.user.id }).onDuplicateKeyUpdate({ set: { settingValue: String(durationMs), updatedByUserId: ctx.user.id } }); return { success: true, durationMs }; }),
   }),
   notifications: router({

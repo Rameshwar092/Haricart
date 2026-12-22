@@ -17,7 +17,7 @@ export function validateConfig(env: NodeJS.ProcessEnv = process.env) {
   const recommended: Check[] = [
     { name: "OWNER_PHONES", ok: has("OWNER_PHONES"), why: "your mobile number(s); they become the owner/admin when they log in with OTP" },
     { name: "OWNER_SECRET_ID", ok: has("OWNER_SECRET_ID"), why: "private Owner ID for the owner screens" },
-    { name: "FIREBASE_PROJECT_ID (or TWILIO_*)", ok: has("FIREBASE_PROJECT_ID") || (has("TWILIO_ACCOUNT_SID") && has("TWILIO_AUTH_TOKEN") && has("TWILIO_VERIFY_SERVICE_SID")), why: "real SMS OTP for customer login" },
+    { name: "TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN / TWILIO_VERIFY_SERVICE_SID", ok: has("TWILIO_ACCOUNT_SID") && has("TWILIO_AUTH_TOKEN") && has("TWILIO_VERIFY_SERVICE_SID"), why: "real SMS OTP for customer login (Twilio Verify)" },
   ];
 
   const missingRequired = required.filter(c => !c.ok);

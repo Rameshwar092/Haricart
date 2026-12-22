@@ -7,9 +7,11 @@
  * change — this router stays put.
  */
 
+import { getServiceArea } from "../rider-settings";
+import { serviceAreaConfigured } from "@shared/rider";
 import { and, desc, eq, gt, inArray } from "drizzle-orm";
-import { computeDeliveryFee } from "@shared/delivery-fee";
-import { getDeliveryFeeRule } from "../delivery-fee-settings";
+import { computeDeliveryFee, freeDeliveryFrom } from "@shared/delivery-fee";
+import { getDeliveryFeeRule, isFirstOrder } from "../delivery-fee-settings";
 import { parseProductImages } from "@shared/product-images";
 import { z } from "zod";
 import {
@@ -156,9 +158,10 @@ async function getLocalCart(cartId: string, userId?: number): Promise<Cart | nul
   });
   const subtotal = items.reduce((sum, item) => sum + Number(item.lineTotal.amount), 0).toFixed(2);
   const feeRule = await getDeliveryFeeRule();
-  const deliveryFee = computeDeliveryFee(Number(subtotal), feeRule).toFixed(2);
+  const firstOrder = feeRule.firstOrderFree && Number(subtotal) > 0 ? await isFirstOrder(cart.customerUserId) : false;
+  const deliveryFee = computeDeliveryFee(Number(subtotal), feeRule, { firstOrder }).toFixed(2);
   const total = (Number(subtotal) + Number(deliveryFee)).toFixed(2);
-  return { id: cartId, checkoutUrl: "", items, itemCount: items.reduce((sum, item) => sum + item.quantity, 0), subtotal: { amount: subtotal, currencyCode: "INR" }, deliveryFee: { amount: deliveryFee, currencyCode: "INR" }, freeDeliveryAbove: feeRule.freeAbove, total: { amount: total, currencyCode: "INR" } };
+  return { id: cartId, checkoutUrl: "", items, itemCount: items.reduce((sum, item) => sum + item.quantity, 0), subtotal: { amount: subtotal, currencyCode: "INR" }, deliveryFee: { amount: deliveryFee, currencyCode: "INR" }, freeDeliveryAbove: freeDeliveryFrom(feeRule), firstOrderFree: firstOrder, total: { amount: total, currencyCode: "INR" } };
 }
 
 async function createLocalCart(lines: CartLineInput[], userId: number) {
@@ -263,8 +266,13 @@ export const commerceRouter = router({
     const [setting] = await db.select({ value: appSettings.settingValue }).from(appSettings).where(eq(appSettings.settingKey, SPLASH_DURATION_SETTING_KEY)).limit(1);
     return { durationMs: parseSplashDuration(setting?.value) };
   }),
-  /** Delivery fee rule shown in the basket: "₹20 delivery · free from ₹150". */
+  /** Delivery charges shown in the basket (slabs, free-from amount, first order free). */
   deliveryFee: publicProcedure.query(() => getDeliveryFeeRule()),
+  /** Is delivery limited to a radius around the shop? (Customers must share GPS when saving the address.) */
+  serviceArea: publicProcedure.query(async () => {
+    const area = await getServiceArea();
+    return { configured: serviceAreaConfigured(area), radiusKm: area.radiusKm, label: area.label };
+  }),
   availability: publicProcedure.query(async () => {
     const db = await getDb();
     if (!db) return { settings: DEFAULT_CATEGORY_AVAILABILITY, checkedAt: new Date().toISOString() };

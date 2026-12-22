@@ -175,8 +175,8 @@ describe("local catalog cart contract", () => {
     const order = await caller.community.orders.placeOffline({ cartId: created.id, paymentMethod: "cash_on_delivery" });
 
     // ₹60 basket is below ₹150, so the ₹20 delivery fee is added on the server.
-    expect(order).toMatchObject({ success: true, orderId: 55, paymentMethod: "cash_on_delivery", paymentStatus: "pending", subtotal: "60.00", deliveryFee: "20.00", total: "80.00" });
-    expect(fakeDb.getOrderRows()[0]).toMatchObject({ apartmentUnit: "A-101", customerName: "Asha Verma", deliveryFee: "20.00", total: "80.00" });
+    expect(order).toMatchObject({ success: true, orderId: 55, paymentMethod: "cash_on_delivery", paymentStatus: "pending", subtotal: "60.00", deliveryFee: "0.00", total: "60.00" });
+    expect(fakeDb.getOrderRows()[0]).toMatchObject({ apartmentUnit: "A-101", customerName: "Asha Verma", deliveryFee: "0.00", total: "60.00" });
     expect(String(fakeDb.getOrderRows()[0]?.deliveryAddress)).toContain("PIN 226010");
     expect(fakeDb.getStockUpdates()).toBe(1);
     expect(fakeDb.getCartStatus()).toBe("converted");

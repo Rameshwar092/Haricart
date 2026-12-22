@@ -3,7 +3,7 @@ import { BrandMark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
 import { trpc } from "@/lib/trpc";
 import { buildTrackingSteps, mapEmbedUrl, minutesAgo } from "@/lib/order-tracking";
-import { ArrowLeft, Bike, Check, Clock, ExternalLink, MapPin, Navigation, XCircle } from "lucide-react";
+import { ArrowLeft, Bike, Camera, Check, Clock, ExternalLink, KeyRound, MapPin, Navigation, XCircle } from "lucide-react";
 import { Link, Redirect, useRoute } from "wouter";
 
 function time(value: Date | string | null | undefined) {
@@ -41,6 +41,12 @@ export default function TrackOrder() {
           <h1 className="mt-1 font-editorial text-3xl font-semibold">{order.orderNumber}</h1>
           <p className="mt-1 text-sm text-muted-foreground">₹{Number(order.total).toFixed(2)}{Number(order.deliveryFee) > 0 ? ` (incl. ₹${Number(order.deliveryFee).toFixed(0)} delivery)` : " · Free delivery"} · {order.items.length} item{order.items.length === 1 ? "" : "s"}</p>
         </section>
+
+        {order.deliveryOtp && <section className="flex items-center justify-between gap-4 rounded-[1.5rem] border-2 border-emerald-400 bg-emerald-50 p-5">
+          <div><p className="flex items-center gap-1.5 text-sm font-semibold text-emerald-900"><KeyRound className="h-4 w-4" />Delivery code</p><p className="mt-1 text-xs text-emerald-900/80">Share this code with the delivery partner only when you receive your order. / ऑर्डर मिलने पर यह कोड डिलीवरी पार्टनर को बताएं।</p></div>
+          <p className="shrink-0 rounded-2xl bg-white px-4 py-2 font-mono text-3xl font-bold tracking-[.3em] text-emerald-800" aria-label="Delivery code">{order.deliveryOtp}</p>
+        </section>}
+        {order.deliveryPhotoUrl && <a href={order.deliveryPhotoUrl} target="_blank" rel="noreferrer" className="flex items-center gap-3 rounded-[1.5rem] border bg-card p-4 text-sm"><img src={order.deliveryPhotoUrl} alt="Delivery photo" className="h-16 w-16 rounded-xl object-cover" /><span><span className="flex items-center gap-1.5 font-semibold"><Camera className="h-4 w-4 text-primary" />Delivery photo</span><span className="text-xs text-muted-foreground">Taken by the delivery partner at your door.</span></span></a>}
 
         {order.status === "cancelled" ? <section className="flex gap-3 rounded-[1.5rem] border border-rose-200 bg-rose-50 p-5 text-rose-900"><XCircle className="h-6 w-6 shrink-0" /><div><p className="font-semibold">This order was cancelled</p>{order.cancelReason && <p className="mt-1 text-sm">{order.cancelReason}</p>}</div></section>
           : <section className="overflow-hidden rounded-[1.5rem] border bg-card">

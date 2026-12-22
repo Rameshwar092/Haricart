@@ -13,7 +13,7 @@
  */
 
 // New values are added at the END so the database change stays a simple, safe one.
-export const ACCOUNT_STATUSES = ["active", "pending", "suspended", "deactivated"] as const;
+export const ACCOUNT_STATUSES = ["active", "pending", "suspended", "deactivated", "rejected"] as const;
 export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
 
 export const ACCOUNT_STATUS_LABEL: Record<AccountStatus, string> = {
@@ -21,10 +21,11 @@ export const ACCOUNT_STATUS_LABEL: Record<AccountStatus, string> = {
   pending: "Waiting for activation",
   suspended: "Suspended",
   deactivated: "Deactivated",
+  rejected: "Rejected",
 };
 
 /** Statuses the owner can set from the Admin Panel. */
-export const ADMIN_SETTABLE_ACCOUNT_STATUSES = ["active", "suspended", "deactivated"] as const;
+export const ADMIN_SETTABLE_ACCOUNT_STATUSES = ["active", "suspended", "deactivated", "rejected"] as const;
 export type AdminSettableAccountStatus = (typeof ADMIN_SETTABLE_ACCOUNT_STATUSES)[number];
 
 /** Only active accounts may log in or use the app. A missing value (very old rows) counts as active. */
@@ -34,7 +35,8 @@ export function canAccountSignIn(status: string | null | undefined): boolean {
 
 /** Message shown when a non-active account tries to log in or make a request. */
 export function blockedAccountMessage(status: string | null | undefined): string {
-  if (status === "pending") return "Your delivery account is waiting for the owner to activate it. Please contact the HariCart owner.";
+  if (status === "pending") return "Your Registration is Pending Admin Verification. आपका रजिस्ट्रेशन एडमिन की जाँच के लिए लंबित है।";
+  if (status === "rejected") return "Your rider registration was not approved. Please contact the HariCart owner.";
   if (status === "suspended") return "Your account is suspended. Please contact the HariCart owner.";
   if (status === "deactivated") return "This account has been deactivated. Please contact the HariCart owner.";
   return "This account cannot be used right now. Please contact the HariCart owner.";

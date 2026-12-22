@@ -11,6 +11,7 @@ import { OrderAlarm } from "./components/OrderAlarm";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
 import DeliveryDashboard from "./pages/DeliveryDashboard";
+import RiderRegister from "./pages/RiderRegister";
 import LegalPage from "./pages/LegalPage";
 import Profile from "./pages/Profile";
 import TrackOrder from "./pages/TrackOrder";
@@ -29,6 +30,7 @@ function Router() {
       <Route path={"/customers"} component={CustomerDirectory} />
       <Route path={"/shop"} component={OperationsPortal} />
       <Route path={"/delivery"} component={DeliveryDashboard} />
+      <Route path={"/rider/register/:token"} component={RiderRegister} />
       <Route path={"/admin"} component={OperationsPortal} />
       <Route path={"/profile"} component={Profile} />
       <Route path={"/track/:orderId"} component={TrackOrder} />

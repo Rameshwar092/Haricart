@@ -1,4 +1,4 @@
-import { boolean, customType, decimal, int, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
+import { boolean, customType, decimal, index, int, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
 
 /** Binary file contents (up to 16 MB per row). Used for product photos. */
 const mediumBlob = customType<{ data: Buffer; driverData: Buffer }>({
@@ -10,6 +10,7 @@ export const residentVerificationStatuses = ["pending", "verified", "rejected"] 
 export { ORDER_STATUSES as orderStatuses, ORDER_ITEM_STATUSES as orderItemStatuses } from "../../shared/order-flow";
 import { ORDER_ITEM_STATUSES, ORDER_STATUSES } from "../../shared/order-flow";
 import { ACCOUNT_STATUSES, DELIVERY_STATUSES } from "../../shared/delivery-flow";
+import { VEHICLE_TYPES } from "../../shared/rider";
 export { ACCOUNT_STATUSES as accountStatuses, DELIVERY_STATUSES as deliveryStatuses } from "../../shared/delivery-flow";
 export const paymentStatuses = ["pending", "paid", "failed", "refunded"] as const;
 export const paymentMethods = ["online_checkout", "upi_qr", "cash_on_delivery", "pay_after_delivery"] as const;
@@ -43,6 +44,11 @@ export const residentProfiles = mysqlTable("residentProfiles", {
   area: varchar("area", { length: 120 }),
   pinCode: varchar("pinCode", { length: 10 }),
   fullAddress: varchar("fullAddress", { length: 500 }),
+  /** GPS point captured with "Use my current location" when the address is saved (2 KM rule). */
+  latitude: decimal("latitude", { precision: 10, scale: 7 }),
+  longitude: decimal("longitude", { precision: 10, scale: 7 }),
+  locationAccuracyMeters: int("locationAccuracyMeters"),
+  locationCapturedAt: timestamp("locationCapturedAt"),
   building: varchar("building", { length: 64 }).default("GreenGate Residences").notNull(),
   verificationStatus: mysqlEnum("verificationStatus", residentVerificationStatuses).default("pending").notNull(),
   verificationNote: varchar("verificationNote", { length: 255 }),
@@ -139,6 +145,18 @@ export const orders = mysqlTable("orders", {
   cancelledAt: timestamp("cancelledAt"),
   cancelReason: varchar("cancelReason", { length: 255 }),
   cancelledByRole: varchar("cancelledByRole", { length: 32 }),
+  /** 4-digit code the customer tells the rider at the door. Only the customer (and owner) can see it. */
+  deliveryOtp: varchar("deliveryOtp", { length: 6 }),
+  deliveryOtpAttempts: int("deliveryOtpAttempts").default(0).notNull(),
+  /** Photo the rider takes when handing over the order. */
+  deliveryPhotoUrl: varchar("deliveryPhotoUrl", { length: 300 }),
+  /** Customer's GPS point at the time of the order (for the 2 KM check and navigation). */
+  deliveryLatitude: decimal("deliveryLatitude", { precision: 10, scale: 7 }),
+  deliveryLongitude: decimal("deliveryLongitude", { precision: 10, scale: 7 }),
+  /** Rider earning for this order (snapshot at delivery). */
+  riderPayout: decimal("riderPayout", { precision: 10, scale: 2 }),
+  /** Automatic assignment progress: searching / offered / no_rider / assigned / manual. */
+  dispatchState: varchar("dispatchState", { length: 16 }),
   /** Copy of the customer's name and address at the time of the order (the profile may change later). */
   customerName: varchar("customerName", { length: 160 }),
   deliveryAddress: varchar("deliveryAddress", { length: 700 }),
@@ -287,6 +305,20 @@ export const deliveryPartners = mysqlTable("deliveryPartners", {
   activatedAt: timestamp("activatedAt"),
   statusReason: varchar("statusReason", { length: 255 }),
   statusChangedAt: timestamp("statusChangedAt"),
+  /** Rider registration details (filled by the rider through the registration link, or by the owner). */
+  photoUrl: varchar("photoUrl", { length: 300 }),
+  vehicleType: mysqlEnum("vehicleType", VEHICLE_TYPES),
+  licenceNumber: varchar("licenceNumber", { length: 40 }),
+  vehicleNumber: varchar("vehicleNumber", { length: 20 }),
+  address: varchar("address", { length: 500 }),
+  emergencyContactName: varchar("emergencyContactName", { length: 120 }),
+  emergencyContactPhone: varchar("emergencyContactPhone", { length: 32 }),
+  registrationSource: mysqlEnum("registrationSource", ["admin", "link"]).default("admin").notNull(),
+  reviewedByUserId: int("reviewedByUserId"),
+  reviewedAt: timestamp("reviewedAt"),
+  /** Duty ON = available for new orders. */
+  onDuty: boolean("onDuty").default(false).notNull(),
+  dutyChangedAt: timestamp("dutyChangedAt"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
@@ -329,3 +361,25 @@ export const deliveryLocations = mysqlTable("deliveryLocations", {
   accuracyMeters: int("accuracyMeters"),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
+/** Rider registration links the owner shares on WhatsApp / SMS. */
+export const riderInvites = mysqlTable("riderInvites", {
+  id: int("id").autoincrement().primaryKey(),
+  token: varchar("token", { length: 64 }).notNull().unique(),
+  createdByUserId: int("createdByUserId").notNull(),
+  expiresAt: timestamp("expiresAt").notNull(),
+  revokedAt: timestamp("revokedAt"),
+  registrations: int("registrations").default(0).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+/** Automatic assignment: each time an order is offered to a rider (Accept / Reject / timed out). */
+export const deliveryOffers = mysqlTable("deliveryOffers", {
+  id: int("id").autoincrement().primaryKey(),
+  orderId: int("orderId").notNull(),
+  riderUserId: int("riderUserId").notNull(),
+  status: mysqlEnum("status", ["offered", "accepted", "rejected", "expired", "cancelled"]).default("offered").notNull(),
+  distanceMeters: int("distanceMeters"),
+  offeredAt: timestamp("offeredAt").defaultNow().notNull(),
+  expiresAt: timestamp("expiresAt").notNull(),
+  respondedAt: timestamp("respondedAt"),
+}, table => ({ orderStatusIdx: index("deliveryOffers_order_status_idx").on(table.orderId, table.status), riderStatusIdx: index("deliveryOffers_rider_status_idx").on(table.riderUserId, table.status) }));

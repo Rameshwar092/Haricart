@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amountForFreeDelivery, computeDeliveryFee, DEFAULT_DELIVERY_FEE_RULE, parseDeliveryFeeRule } from "../../shared/delivery-fee";
+import { amountForFreeDelivery, computeDeliveryFee, DEFAULT_DELIVERY_FEE_RULE, describeDeliveryFeeRule, freeDeliveryFrom, parseDeliveryFeeRule } from "../../shared/delivery-fee";
 import { formatDeliveryAddress, hasCompleteDeliveryAddress, shortUnitLabel, validateDeliveryAddress } from "../../shared/delivery-address";
 import { lastNDays, settlementFor } from "./reports";
 import { appRouter } from "./routers";
@@ -14,24 +14,42 @@ function ctxFor(role: "customer" | "admin" | "shop_owner" | "delivery_boy" | nul
   };
 }
 
-describe("delivery fee: ₹20 below ₹150, free from ₹150", () => {
-  it("charges ₹20 on small orders and nothing from ₹150", () => {
-    expect(DEFAULT_DELIVERY_FEE_RULE).toEqual({ fee: 20, freeAbove: 150 });
-    expect(computeDeliveryFee(60)).toBe(20);
-    expect(computeDeliveryFee(149.99)).toBe(20);
-    expect(computeDeliveryFee(150)).toBe(0);
-    expect(computeDeliveryFee(500)).toBe(0);
+describe("delivery charges: first order free; ₹25 / ₹20 / ₹15; free from ₹199", () => {
+  it("charges by basket slab", () => {
+    expect(freeDeliveryFrom(DEFAULT_DELIVERY_FEE_RULE)).toBe(199);
     expect(computeDeliveryFee(0)).toBe(0);
+    expect(computeDeliveryFee(60)).toBe(25);
+    expect(computeDeliveryFee(99)).toBe(25);
+    expect(computeDeliveryFee(99.5)).toBe(25);
+    expect(computeDeliveryFee(100)).toBe(20);
+    expect(computeDeliveryFee(149)).toBe(20);
+    expect(computeDeliveryFee(150)).toBe(15);
+    expect(computeDeliveryFee(198)).toBe(15);
+    expect(computeDeliveryFee(199)).toBe(0);
+    expect(computeDeliveryFee(499)).toBe(0);
+    expect(computeDeliveryFee(500)).toBe(0);
+  });
+  it("first order is free, unless the owner turns that off", () => {
+    expect(computeDeliveryFee(60, DEFAULT_DELIVERY_FEE_RULE, { firstOrder: true })).toBe(0);
+    expect(computeDeliveryFee(60, { ...DEFAULT_DELIVERY_FEE_RULE, firstOrderFree: false }, { firstOrder: true })).toBe(25);
   });
   it("tells the customer how much more to add for free delivery", () => {
-    expect(amountForFreeDelivery(120)).toBe(30);
-    expect(amountForFreeDelivery(150)).toBeNull();
+    expect(amountForFreeDelivery(120)).toBe(79);
+    expect(amountForFreeDelivery(199)).toBeNull();
+    expect(amountForFreeDelivery(60, DEFAULT_DELIVERY_FEE_RULE, { firstOrder: true })).toBeNull();
   });
-  it("uses the owner's rule and ignores broken settings", () => {
-    expect(computeDeliveryFee(100, parseDeliveryFeeRule(JSON.stringify({ fee: 30, freeAbove: 99 })))).toBe(0);
-    expect(computeDeliveryFee(50, parseDeliveryFeeRule(JSON.stringify({ fee: 30, freeAbove: 99 })))).toBe(30);
+  it("shows the chart in words", () => {
+    expect(describeDeliveryFeeRule()).toEqual(["First order: FREE delivery", "₹0 – ₹99: ₹25", "₹100 – ₹149: ₹20", "₹150 – ₹198: ₹15", "₹199 and above: FREE delivery"]);
+  });
+  it("uses the owner's slabs and ignores broken or old settings", () => {
+    const owner = parseDeliveryFeeRule(JSON.stringify({ slabs: [{ below: 300, fee: 10 }, { below: 100, fee: 30 }], firstOrderFree: false }));
+    expect(owner.slabs).toEqual([{ below: 100, fee: 30 }, { below: 300, fee: 10 }]);
+    expect(computeDeliveryFee(50, owner)).toBe(30);
+    expect(computeDeliveryFee(250, owner)).toBe(10);
+    expect(computeDeliveryFee(300, owner)).toBe(0);
     expect(parseDeliveryFeeRule("not json")).toEqual(DEFAULT_DELIVERY_FEE_RULE);
-    expect(parseDeliveryFeeRule(JSON.stringify({ fee: -5, freeAbove: "x" }))).toEqual(DEFAULT_DELIVERY_FEE_RULE);
+    expect(parseDeliveryFeeRule(JSON.stringify({ fee: 20, freeAbove: 150 }))).toEqual(DEFAULT_DELIVERY_FEE_RULE);
+    expect(parseDeliveryFeeRule(JSON.stringify({ slabs: [{ below: -5, fee: "x" }] }))).toEqual(DEFAULT_DELIVERY_FEE_RULE);
   });
 });
 
@@ -82,7 +100,7 @@ describe("who can call the new endpoints", () => {
     for (const role of ["customer", "delivery_boy"] as const) {
       await expect(appRouter.createCaller(ctxFor(role)).community.shop.salesReport({ days: 7 })).rejects.toMatchObject({ code: "FORBIDDEN" });
       await expect(appRouter.createCaller(ctxFor(role)).admin.analytics.report({ days: 7 })).rejects.toMatchObject({ code: "FORBIDDEN" });
-      await expect(appRouter.createCaller(ctxFor(role)).admin.brand.setDeliveryFee({ fee: 0, freeAbove: 0 })).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(appRouter.createCaller(ctxFor(role)).admin.brand.setDeliveryFee({ slabs: [{ below: 1, fee: 0 }], firstOrderFree: false })).rejects.toMatchObject({ code: "FORBIDDEN" });
     }
   });
   it("staff accounts do not have a customer delivery address", async () => {

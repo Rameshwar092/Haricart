@@ -4,7 +4,7 @@
  */
 import { TRPCError } from "@trpc/server";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { deliveryAssignments, deliveryPartners, notifications, orders, shops, users } from "../drizzle/schema";
+import { deliveryAssignments, deliveryOffers, deliveryPartners, notifications, orders, shops, users } from "../drizzle/schema";
 import { canReassignDelivery, DELIVERY_STATUS_LABEL, type DeliveryStatus } from "@shared/delivery-flow";
 import { getDb } from "./db";
 import { writeAuditLog } from "./audit";
@@ -60,6 +60,9 @@ export async function requireActiveDeliveryBoy(db: Db, userId: number) {
   const [target] = await db.select({ id: users.id, role: users.role, accountStatus: users.accountStatus }).from(users).where(eq(users.id, userId)).limit(1);
   if (!target || target.role !== "delivery_boy") throw new TRPCError({ code: "BAD_REQUEST", message: "Orders can only be given to a delivery boy from your delivery team." });
   if (target.accountStatus !== "active") throw new TRPCError({ code: "BAD_REQUEST", message: "This delivery boy is not active, so he cannot get new orders. Activate him first." });
+  // Duty OFF = no new orders (blueprint rule). Orders he already has are not affected.
+  const [partner] = await db.select({ onDuty: deliveryPartners.onDuty }).from(deliveryPartners).where(eq(deliveryPartners.userId, userId)).limit(1);
+  if (partner && !partner.onDuty) throw new TRPCError({ code: "BAD_REQUEST", message: "This rider is on Duty OFF, so he cannot get new orders. Ask him to switch Duty ON, or pick another rider." });
   return target;
 }
 
@@ -82,11 +85,13 @@ export async function assignOrder(input: { orderId: number; deliveryUserId: numb
   const now = new Date();
   await db.transaction(async tx => {
     // The extra conditions make sure nobody changed the order in between (no double assignment).
-    const result = await tx.update(orders).set({ deliveryUserId: input.deliveryUserId, deliveryStatus: "assigned", assignedAt: now, acceptedAt: null, pickedUpAt: null })
+    const result = await tx.update(orders).set({ deliveryUserId: input.deliveryUserId, deliveryStatus: "assigned", assignedAt: now, acceptedAt: null, pickedUpAt: null, dispatchState: "manual" })
       .where(and(eq(orders.id, order.id), previous ? eq(orders.deliveryUserId, previous) : sql`${orders.deliveryUserId} is null`, eq(orders.status, order.status)));
     if (affectedRows(result) !== 1) throw new TRPCError({ code: "CONFLICT", message: "The order changed just now. Please refresh and try again." });
     await tx.insert(deliveryAssignments).values({ orderId: order.id, deliveryUserId: input.deliveryUserId, previousDeliveryUserId: previous, assignedByUserId: input.actor.id, action, reason: input.reason || null });
   });
+  // A manual choice overrides automatic offers still waiting for an answer.
+  await db.update(deliveryOffers).set({ status: "cancelled", respondedAt: new Date() }).where(and(eq(deliveryOffers.orderId, order.id), eq(deliveryOffers.status, "offered")));
   await writeAuditLog({ actor: input.actor, action: previous ? "order_reassigned" : "order_assigned", orderId: order.id, targetUserId: input.deliveryUserId, details: { orderNumber: order.orderNumber, previousDeliveryUserId: previous, reason: input.reason || null }, req: input.req });
   const name = await deliveryBoyName(db, input.deliveryUserId);
   await sendNotifications(db, [{ userId: input.deliveryUserId, role: "delivery_boy" }], { orderId: order.id, title: "New order assigned", body: `Order ${order.orderNumber} for Flat ${order.apartmentUnit} · ₹${Number(order.total).toFixed(2)} is assigned to you. Please accept it.`, type: "delivery_assignment" });
@@ -103,7 +108,7 @@ export async function unassignOrder(input: { orderId: number; reason?: string | 
   if (!canReassignDelivery(order.deliveryStatus as DeliveryStatus | null, order.status)) throw new TRPCError({ code: "BAD_REQUEST", message: "This order is already out for delivery or finished." });
   const previous = order.deliveryUserId;
   await db.transaction(async tx => {
-    const result = await tx.update(orders).set({ deliveryUserId: null, deliveryStatus: null, assignedAt: null, acceptedAt: null, pickedUpAt: null }).where(and(eq(orders.id, order.id), eq(orders.deliveryUserId, previous)));
+    const result = await tx.update(orders).set({ deliveryUserId: null, deliveryStatus: null, assignedAt: null, acceptedAt: null, pickedUpAt: null, dispatchState: null }).where(and(eq(orders.id, order.id), eq(orders.deliveryUserId, previous)));
     if (affectedRows(result) !== 1) throw new TRPCError({ code: "CONFLICT", message: "The order changed just now. Please refresh and try again." });
     await tx.insert(deliveryAssignments).values({ orderId: order.id, deliveryUserId: null, previousDeliveryUserId: previous, assignedByUserId: input.actor.id, action: "unassigned", reason: input.reason || null });
   });
@@ -122,7 +127,7 @@ export async function releaseOpenOrders(db: Db, deliveryUserId: number, actor: A
     .where(and(eq(orders.deliveryUserId, deliveryUserId), inArray(orders.deliveryStatus, ["assigned", "accepted", "picked_up"]), sql`${orders.status} not in ('delivered', 'cancelled', 'out_for_delivery')`));
   for (const order of open) {
     await db.transaction(async tx => {
-      await tx.update(orders).set({ deliveryUserId: null, deliveryStatus: null, assignedAt: null, acceptedAt: null, pickedUpAt: null }).where(and(eq(orders.id, order.id), eq(orders.deliveryUserId, deliveryUserId)));
+      await tx.update(orders).set({ deliveryUserId: null, deliveryStatus: null, assignedAt: null, acceptedAt: null, pickedUpAt: null, dispatchState: null }).where(and(eq(orders.id, order.id), eq(orders.deliveryUserId, deliveryUserId)));
       await tx.insert(deliveryAssignments).values({ orderId: order.id, deliveryUserId: null, previousDeliveryUserId: deliveryUserId, assignedByUserId: actor.id, action: "unassigned", reason });
     });
     await writeAuditLog({ actor, action: "order_unassigned", orderId: order.id, targetUserId: deliveryUserId, details: { orderNumber: order.orderNumber, reason }, req });

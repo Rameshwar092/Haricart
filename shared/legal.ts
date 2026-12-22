@@ -24,7 +24,7 @@ export const LEGAL_INFO: LegalInfo = {
   supportPhone: "",
   /** Person who handles privacy complaints (Grievance Officer). Can be you. */
   grievanceOfficer: "",
-  website: "https://haricart.onrender.com",
+  website: "https://haricartx.com",
   effectiveDate: "23 November 2026",
 };
 
@@ -74,7 +74,7 @@ export const PRIVACY_POLICY: LegalDocument = {
       bullets: [
         "Delivery partners: the delivery partner assigned to your order sees your name, block and flat, the items and the payment status. Your phone number is shown to them only while the order is with them, so they can call you if needed. It is hidden again after the order is delivered or cancelled.",
         "Shop partners: the shop preparing your order sees the order details and your flat number.",
-        "OTP service: your mobile number is sent to our SMS/OTP provider (Google Firebase Authentication) to deliver the login code.",
+        "OTP service: your mobile number is sent to our SMS/OTP provider (Twilio Verify) to deliver the login code.",
         "Hosting and database providers: our servers and database are run by cloud companies (currently Render and TiDB Cloud). Your data may be stored on servers outside India, for example in Singapore, with security protections in place.",
         "Payment providers: if an online payment option is used, the payment company processes the payment under its own privacy terms.",
         "When required by law: if a court, the police or another government authority lawfully asks for it.",

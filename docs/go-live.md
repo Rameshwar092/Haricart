@@ -4,31 +4,29 @@ After these steps, residents open a link like `https://haricart.onrender.com` on
 Plan for about **1–2 hours** the first time.
 
 **You need:** a GitHub account (free), a Render account, your TiDB database (you already have it),
-and a Firebase project for real SMS OTP.
+and a Twilio account for real SMS OTP.
 
-> **Why Firebase is required:** on the live site the test code `1234` is switched off for safety.
+> **Why Twilio is required:** on the live site the test code `1234` is switched off for safety.
 > Without real SMS, nobody can log in — not even you.
 
 
 
-## Step 1 — Real SMS OTP with Firebase (about 20 minutes)
+## Step 1 — Real SMS OTP with Twilio Verify (about 20 minutes)
 
-1. Go to <https://console.firebase.google.com> → **Create a project** (name it `haricart`).
-2. **Upgrade to the Blaze (pay-as-you-go) plan.** Since September 2024 Firebase sends phone-login
-   SMS only on Blaze, so you must add a billing card. Each SMS costs roughly ₹1–6 depending on
-   the country (check the Firebase pricing page). A 100-flat society usually costs very little.
-   **Set a budget alert** (e.g. ₹500/month) in Google Cloud Billing so there are no surprises.
-3. **Build → Authentication → Get started → Sign-in method → Phone → Enable → Save.**
-4. **Project settings (gear icon) → General → Your apps → Web (`</>`)** → register an app named
-   `haricart`. Copy these four values somewhere safe:
-   - `apiKey` → `VITE_FIREBASE_API_KEY`
-   - `authDomain` → `VITE_FIREBASE_AUTH_DOMAIN`
-   - `projectId` → `VITE_FIREBASE_PROJECT_ID` **and** `FIREBASE_PROJECT_ID`
-   - `appId` → `VITE_FIREBASE_APP_ID`
-5. Optional, for free testing: **Authentication → Sign-in method → Phone → Phone numbers for
-   testing** → add your number with a fixed code (no SMS is sent, no cost).
+1. Go to <https://www.twilio.com/try-twilio> and create an account.
+2. **Upgrade the account (add a card / credit).** A trial account can send OTP only to the
+   numbers you verify in Twilio (Phone Numbers → Verified Caller IDs). Real customers need an
+   upgraded account. Check the current price on <https://www.twilio.com/en-us/verify/pricing>
+   (a fee per successful login plus the SMS cost for India). Set a usage alert in
+   **Billing → Usage triggers** so there are no surprises.
+3. In the Console home page (**Account Info**), copy:
+   - **Account SID** (starts with `AC`) → `TWILIO_ACCOUNT_SID`
+   - **Auth Token** → `TWILIO_AUTH_TOKEN` (keep it secret, like a password)
+4. **Verify → Services → Create new** → name it `HariCart`, channel **SMS** → copy the
+   **Service SID** (starts with `VA`) → `TWILIO_VERIFY_SERVICE_SID`.
+5. In that service, **Geo permissions / SMS settings**: make sure **India** is allowed.
 
-You will come back to Firebase in Step 5 to add your live website address.
+Twilio sends the SMS from its own network, so you do not need your own DLT registration to start.
 
 ## Step 2 — Let the server reach your TiDB database (5 minutes)
 
@@ -64,8 +62,9 @@ The easiest way on a Mac is **GitHub Desktop**:
    | `DATABASE_URL` | your TiDB link from Step 2 |
    | `OWNER_PHONES` | your 10-digit mobile number |
    | `OWNER_SECRET_ID` | a private Owner ID you will remember |
-   | `FIREBASE_PROJECT_ID` | Firebase `projectId` |
-   | `VITE_FIREBASE_API_KEY` / `_AUTH_DOMAIN` / `_PROJECT_ID` / `_APP_ID` | the four Firebase values |
+   | `TWILIO_ACCOUNT_SID` | Twilio Account SID (`AC…`) |
+   | `TWILIO_AUTH_TOKEN` | Twilio Auth Token |
+   | `TWILIO_VERIFY_SERVICE_SID` | Twilio Verify Service SID (`VA…`) |
    | `VITE_PUBLIC_SITE_URL` | leave empty for now (you get the address after the first deploy) |
    | `OWNER_ALERT_PHONE` | optional — leave empty |
 
@@ -80,9 +79,7 @@ The easiest way on a Mac is **GitHub Desktop**:
 
 ## Step 5 — Finish the connection (5 minutes)
 
-1. **Firebase → Authentication → Settings → Authorized domains → Add domain** →
-   `YOUR-NAME.onrender.com` (without `https://`). Without this, the SMS step fails.
-2. **Render → haricart → Environment** → set `VITE_PUBLIC_SITE_URL` to
+1. **Render → haricart → Environment** → set `VITE_PUBLIC_SITE_URL` to
    `https://YOUR-NAME.onrender.com` → **Save, rebuild and deploy**.
    (Website settings that start with `VITE_` are built into the site, so they need a rebuild.)
 
@@ -116,7 +113,8 @@ Every time you change the code: open GitHub Desktop → write a summary → **Co
 |---|---|
 | Build fails at `db:migrate` | `DATABASE_URL` is wrong, or TiDB Networking blocks Render (Step 2) |
 | Server stops at start with "Missing or invalid required settings" | a required setting is empty — read the message, add it in Render → Environment |
-| SMS never arrives | Firebase is not on Blaze, Phone sign-in is not enabled, or the Render domain is not in **Authorized domains** |
-| "OTP service is not available" | the Firebase settings are missing in Render, or you changed `VITE_` values without **rebuild** |
+| SMS never arrives | Twilio account is still a trial (only verified numbers get SMS), India is not allowed in Verify Geo permissions, or the account is out of credit. Check **Twilio → Monitor → Logs → Verify** |
+| "OTP service is not available" | one of the three `TWILIO_*` settings is missing in Render |
+| "OTP cannot be sent to this number yet (trial mode)" | upgrade the Twilio account, or add that number under Verified Caller IDs for testing |
 | Site is slow the first time each morning | you are on the Free plan; switch to Starter |
 | Owner screens don't appear | your number in `OWNER_PHONES` must match the number you log in with |
