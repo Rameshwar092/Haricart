@@ -87,5 +87,11 @@ export default function LegalPage() {
 
 /** Small "Privacy Policy · Terms" links for footers and login screens. */
 export function LegalLinks({ className = "" }: { className?: string }) {
-  return <span className={className}><Link href="/privacy" className="underline-offset-2 hover:text-primary hover:underline">Privacy Policy</Link><span aria-hidden="true"> · </span><Link href="/terms" className="underline-offset-2 hover:text-primary hover:underline">Terms & Conditions</Link></span>;
+  const info = LEGAL_INFO;
+  // Who runs HariCart, shown on every login page (needed for SMS/OTP providers' business checks, and good for trust).
+  const contact = [info.businessName ? `${info.appName} is operated by ${info.businessName}` : "", info.address, info.supportEmail, info.supportPhone].filter(Boolean);
+  return <span className={className}>
+    <Link href="/privacy" className="underline-offset-2 hover:text-primary hover:underline">Privacy Policy</Link><span aria-hidden="true"> · </span><Link href="/terms" className="underline-offset-2 hover:text-primary hover:underline">Terms & Conditions</Link>
+    {info.businessName && <span className="mt-1 block text-[11px] leading-5 opacity-80">{contact.map((part, index) => <span key={part}>{index > 0 && <span aria-hidden="true"> · </span>}{part === info.supportEmail ? <a href={`mailto:${part}`} className="hover:underline">{part}</a> : part === info.supportPhone ? <a href={`tel:${part.replace(/[^+\d]/g, "")}`} className="hover:underline">{part}</a> : part}</span>)}</span>}
+  </span>;
 }

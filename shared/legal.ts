@@ -14,16 +14,16 @@ export type LegalInfo = { appName: string; businessName: string; society: string
 export const LEGAL_INFO: LegalInfo = {
   appName: "HariCart",
   /** Your registered business name or your full name as the owner, e.g. "HariCart (Rameshwar …)". */
-  businessName: "",
+  businessName: "HaricartX",
   /** Society the service is limited to. */
   society: "GreenGate Residences",
-  address: "Lucknow, Uttar Pradesh, India",
+  address: "1520A krishnbihar Lucknow, Uttar Pradesh, India",
   /** e.g. "support@yourdomain.com" */
-  supportEmail: "",
+  supportEmail: "haricart586@gmail.com",
   /** e.g. "+91 98765 43210" */
-  supportPhone: "",
+  supportPhone: "+91 92149 03661",
   /** Person who handles privacy complaints (Grievance Officer). Can be you. */
-  grievanceOfficer: "",
+  grievanceOfficer: "Shailesh Kumar",
   website: "https://haricartx.com",
   effectiveDate: "23 November 2026",
 };
