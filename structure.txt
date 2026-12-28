@@ -1,0 +1,389 @@
+.
+├── Dockerfile
+├── README.md
+├── backend
+│   ├── dist
+│   │   └── index.js
+│   ├── drizzle
+│   │   ├── 0000_lively_wither.sql
+│   │   ├── 0001_married_zarda.sql
+│   │   ├── 0002_funny_carnage.sql
+│   │   ├── 0003_aberrant_christian_walker.sql
+│   │   ├── 0004_chubby_talkback.sql
+│   │   ├── 0005_tan_lady_ursula.sql
+│   │   ├── 0006_slippery_shaman.sql
+│   │   ├── 0007_quick_black_tom.sql
+│   │   ├── 0008_long_grim_reaper.sql
+│   │   ├── 0009_famous_screwball.sql
+│   │   ├── 0010_many_komodo.sql
+│   │   ├── 0011_common_felicia_hardy.sql
+│   │   ├── 0012_media_files.sql
+│   │   ├── 0013_order_steps.sql
+│   │   ├── 0014_delivery_team.sql
+│   │   ├── 0015_product_photos.sql
+│   │   ├── 0016_address_fee_tracking.sql
+│   │   ├── 0017_rider_module.sql
+│   │   ├── meta
+│   │   │   ├── 0000_snapshot.json
+│   │   │   ├── 0001_snapshot.json
+│   │   │   ├── 0002_snapshot.json
+│   │   │   ├── 0003_snapshot.json
+│   │   │   ├── 0004_snapshot.json
+│   │   │   ├── 0005_snapshot.json
+│   │   │   ├── 0006_snapshot.json
+│   │   │   ├── 0007_snapshot.json
+│   │   │   ├── 0008_snapshot.json
+│   │   │   ├── 0009_snapshot.json
+│   │   │   ├── 0010_snapshot.json
+│   │   │   ├── 0011_snapshot.json
+│   │   │   ├── 0012_snapshot.json
+│   │   │   ├── 0013_snapshot.json
+│   │   │   ├── 0014_snapshot.json
+│   │   │   ├── 0015_snapshot.json
+│   │   │   ├── 0016_snapshot.json
+│   │   │   ├── 0017_snapshot.json
+│   │   │   └── _journal.json
+│   │   ├── migrations
+│   │   ├── relations.ts
+│   │   └── schema.ts
+│   ├── drizzle.config.ts
+│   ├── package.json
+│   ├── scripts
+│   │   ├── create-database.ts
+│   │   ├── seed.ts
+│   │   └── shopify-probe.runner.ts
+│   ├── src
+│   │   ├── _core
+│   │   │   ├── config.ts
+│   │   │   ├── context.ts
+│   │   │   ├── cookies.ts
+│   │   │   ├── dbConnection.ts
+│   │   │   ├── env.ts
+│   │   │   ├── index.ts
+│   │   │   ├── owner-order-sms.ts
+│   │   │   ├── sdk.ts
+│   │   │   ├── shopify.ts
+│   │   │   ├── shopifyNormalize.ts
+│   │   │   ├── static.ts
+│   │   │   ├── systemRouter.ts
+│   │   │   ├── trpc.ts
+│   │   │   └── types
+│   │   │       └── cookie.d.ts
+│   │   ├── audit.ts
+│   │   ├── auth.logout.test.ts
+│   │   ├── blueprint-features.test.ts
+│   │   ├── catalog-form.test.ts
+│   │   ├── catalog-origin.contract.test.ts
+│   │   ├── catalog-pricing.test.ts
+│   │   ├── catalog-submit-path.test.ts
+│   │   ├── category-availability.test.ts
+│   │   ├── category-filter.test.ts
+│   │   ├── category-hours-timezone.test.ts
+│   │   ├── commerce.router.test.ts
+│   │   ├── community.customer-directory.test.ts
+│   │   ├── community.resident-address.test.ts
+│   │   ├── customer-phone-onboarding.test.ts
+│   │   ├── daily-discount.test.ts
+│   │   ├── db-connection.test.ts
+│   │   ├── db.ts
+│   │   ├── delivery-fee-settings.ts
+│   │   ├── delivery-promise.test.ts
+│   │   ├── delivery-service.ts
+│   │   ├── delivery-team.test.ts
+│   │   ├── delivery-timer.test.ts
+│   │   ├── electrical.test.ts
+│   │   ├── live-search.test.ts
+│   │   ├── local-cart-recovery.test.ts
+│   │   ├── local-cart.contract.test.ts
+│   │   ├── login-switches-account.test.ts
+│   │   ├── market-branding.test.ts
+│   │   ├── online-checkout.test.ts
+│   │   ├── order-completion.test.ts
+│   │   ├── order-steps.test.ts
+│   │   ├── otp-resilience.test.ts
+│   │   ├── owner-alert.test.ts
+│   │   ├── owner-auth.test.ts
+│   │   ├── owner-id-flow.test.ts
+│   │   ├── owner-order-sms.test.ts
+│   │   ├── owner-phone-login.test.ts
+│   │   ├── password.ts
+│   │   ├── payment-flow.test.ts
+│   │   ├── phone-normalize.test.ts
+│   │   ├── plumbing.test.ts
+│   │   ├── product-card-quantity.test.ts
+│   │   ├── product-images.test.ts
+│   │   ├── production-hardening.test.ts
+│   │   ├── quick-category-filter.test.ts
+│   │   ├── reports.ts
+│   │   ├── resident-gate.test.ts
+│   │   ├── resident-profile.contract.test.ts
+│   │   ├── rider-dispatch.ts
+│   │   ├── rider-module.test.ts
+│   │   ├── rider-settings.ts
+│   │   ├── routers
+│   │   │   ├── admin.test.ts
+│   │   │   ├── admin.ts
+│   │   │   ├── commerce.ts
+│   │   │   ├── community.test.ts
+│   │   │   ├── community.ts
+│   │   │   ├── delivery.ts
+│   │   │   └── rider.ts
+│   │   ├── routers.ts
+│   │   ├── session-account-status.test.ts
+│   │   ├── shopify.smoke.test.ts
+│   │   ├── storage.ts
+│   │   ├── twilio-otp.test.ts
+│   │   ├── twilio.secrets.test.ts
+│   │   └── vehicle-services.test.ts
+│   ├── tsconfig.json
+│   └── vitest.config.ts
+├── docs
+│   ├── add-button-validation.md
+│   ├── address-verification-notes.md
+│   ├── catalog-form-validation.md
+│   ├── catalog-sync-validation.md
+│   ├── final-catalog-submit-validation.md
+│   ├── go-live.md
+│   ├── msg91-integration-notes.md
+│   ├── owner-password-verification.md
+│   ├── play-store-publishing.md
+│   ├── play-store-sources.md
+│   ├── production-activation.md
+│   ├── roadmap-audit.md
+│   └── todo.md
+├── frontend
+│   ├── components.json
+│   ├── dist
+│   │   ├── assets
+│   │   │   ├── data-Dw19m56x.js
+│   │   │   ├── html2canvas.esm-B0tyYwQk.js
+│   │   │   ├── icons-BN-JD_M2.js
+│   │   │   ├── index-DnRJbf3r.js
+│   │   │   ├── index-DnXsBpNN.css
+│   │   │   ├── index.es-CSWwl8tt.js
+│   │   │   ├── index.esm-BrKeaGSf.js
+│   │   │   ├── index.esm-Caig7edu.js
+│   │   │   ├── index.esm-DEhexy3d.js
+│   │   │   ├── purify.es-CYR4BTuT.js
+│   │   │   ├── radix-CbT6LnG0.js
+│   │   │   └── react-DBRp3Tf4.js
+│   │   ├── brand
+│   │   │   ├── apple-touch-icon.png
+│   │   │   ├── favicon-48.png
+│   │   │   ├── haricart-logo.svg
+│   │   │   ├── icon-192.png
+│   │   │   └── icon-512.png
+│   │   ├── index.html
+│   │   └── manifest.webmanifest
+│   ├── index.html
+│   ├── package.json
+│   ├── public
+│   │   ├── brand
+│   │   │   ├── apple-touch-icon.png
+│   │   │   ├── favicon-48.png
+│   │   │   ├── haricart-logo.svg
+│   │   │   ├── icon-192.png
+│   │   │   └── icon-512.png
+│   │   └── manifest.webmanifest
+│   ├── src
+│   │   ├── App.tsx
+│   │   ├── _core
+│   │   │   └── hooks
+│   │   │       └── useAuth.ts
+│   │   ├── components
+│   │   │   ├── BikeServiceContact.tsx
+│   │   │   ├── BrandMark.tsx
+│   │   │   ├── CarServiceContact.tsx
+│   │   │   ├── CatalogOriginLabel.tsx
+│   │   │   ├── DashboardLayout.tsx
+│   │   │   ├── DashboardLayoutSkeleton.tsx
+│   │   │   ├── DeliveryAddressForm.tsx
+│   │   │   ├── DeliveryCountdown.tsx
+│   │   │   ├── ElectricianContact.tsx
+│   │   │   ├── ErrorBoundary.tsx
+│   │   │   ├── LaunchSplash.tsx
+│   │   │   ├── NotificationBell.tsx
+│   │   │   ├── OrderAlarm.tsx
+│   │   │   ├── OwnerAuthModal.tsx
+│   │   │   ├── PlumberContact.tsx
+│   │   │   ├── ProductPhotoPicker.tsx
+│   │   │   ├── ResidentServiceDetailsForm.tsx
+│   │   │   ├── RiderLogo.tsx
+│   │   │   ├── ShareMenu.tsx
+│   │   │   ├── UpiQrPayment.tsx
+│   │   │   ├── VehicleServiceContact.tsx
+│   │   │   ├── admin
+│   │   │   │   ├── AdminShell.tsx
+│   │   │   │   ├── DeliveryTeamPanel.tsx
+│   │   │   │   ├── ReportsPanel.tsx
+│   │   │   │   └── RiderManagement.tsx
+│   │   │   └── ui
+│   │   │       ├── accordion.tsx
+│   │   │       ├── alert-dialog.tsx
+│   │   │       ├── alert.tsx
+│   │   │       ├── aspect-ratio.tsx
+│   │   │       ├── avatar.tsx
+│   │   │       ├── badge.tsx
+│   │   │       ├── breadcrumb.tsx
+│   │   │       ├── button-group.tsx
+│   │   │       ├── button.tsx
+│   │   │       ├── calendar.tsx
+│   │   │       ├── card.tsx
+│   │   │       ├── carousel.tsx
+│   │   │       ├── chart.tsx
+│   │   │       ├── checkbox.tsx
+│   │   │       ├── collapsible.tsx
+│   │   │       ├── command.tsx
+│   │   │       ├── context-menu.tsx
+│   │   │       ├── dialog.tsx
+│   │   │       ├── drawer.tsx
+│   │   │       ├── dropdown-menu.tsx
+│   │   │       ├── empty.tsx
+│   │   │       ├── field.tsx
+│   │   │       ├── form.tsx
+│   │   │       ├── hover-card.tsx
+│   │   │       ├── input-group.tsx
+│   │   │       ├── input-otp.tsx
+│   │   │       ├── input.tsx
+│   │   │       ├── item.tsx
+│   │   │       ├── kbd.tsx
+│   │   │       ├── label.tsx
+│   │   │       ├── menubar.tsx
+│   │   │       ├── navigation-menu.tsx
+│   │   │       ├── pagination.tsx
+│   │   │       ├── popover.tsx
+│   │   │       ├── progress.tsx
+│   │   │       ├── radio-group.tsx
+│   │   │       ├── resizable.tsx
+│   │   │       ├── scroll-area.tsx
+│   │   │       ├── select.tsx
+│   │   │       ├── separator.tsx
+│   │   │       ├── sheet.tsx
+│   │   │       ├── sidebar.tsx
+│   │   │       ├── skeleton.tsx
+│   │   │       ├── slider.tsx
+│   │   │       ├── sonner.tsx
+│   │   │       ├── spinner.tsx
+│   │   │       ├── switch.tsx
+│   │   │       ├── table.tsx
+│   │   │       ├── tabs.tsx
+│   │   │       ├── textarea.tsx
+│   │   │       ├── toggle-group.tsx
+│   │   │       ├── toggle.tsx
+│   │   │       └── tooltip.tsx
+│   │   ├── const.ts
+│   │   ├── contexts
+│   │   │   ├── CartContext.tsx
+│   │   │   └── ThemeContext.tsx
+│   │   ├── hooks
+│   │   │   ├── useComposition.ts
+│   │   │   ├── useMobile.tsx
+│   │   │   └── usePersistFn.ts
+│   │   ├── index.css
+│   │   ├── lib
+│   │   │   ├── brand.test.ts
+│   │   │   ├── brand.ts
+│   │   │   ├── brandedQr.ts
+│   │   │   ├── customer-profile.ts
+│   │   │   ├── fitness.test.ts
+│   │   │   ├── fitness.ts
+│   │   │   ├── format.ts
+│   │   │   ├── launch-splash.ts
+│   │   │   ├── market.test.ts
+│   │   │   ├── market.ts
+│   │   │   ├── order-alarm.ts
+│   │   │   ├── order-receipt.ts
+│   │   │   ├── order-tracking.ts
+│   │   │   ├── otp-resend.ts
+│   │   │   ├── owner-launch-gate.ts
+│   │   │   ├── owner-password.ts
+│   │   │   ├── photo-upload.ts
+│   │   │   ├── resident-launch.ts
+│   │   │   ├── service-row.ts
+│   │   │   ├── share.test.ts
+│   │   │   ├── share.ts
+│   │   │   ├── trpc.ts
+│   │   │   ├── upi.test.ts
+│   │   │   ├── upi.ts
+│   │   │   ├── use-phone-otp.ts
+│   │   │   └── utils.ts
+│   │   ├── main.tsx
+│   │   └── pages
+│   │       ├── CustomerDirectory.tsx
+│   │       ├── DeliveryDashboard.tsx
+│   │       ├── Home.tsx
+│   │       ├── LegalPage.tsx
+│   │       ├── NotFound.tsx
+│   │       ├── OperationsPortal.tsx
+│   │       ├── Orders.tsx
+│   │       ├── OwnerDailyDiscountPanel.tsx
+│   │       ├── ProductDetail.tsx
+│   │       ├── Profile.tsx
+│   │       ├── RiderRegister.tsx
+│   │       └── TrackOrder.tsx
+│   ├── tests
+│   │   ├── admin-shell.test.ts
+│   │   ├── app-metadata.test.ts
+│   │   ├── branded-qr.test.ts
+│   │   ├── customer-profile.test.ts
+│   │   ├── delivery-countdown-start.test.ts
+│   │   ├── launch-splash.test.ts
+│   │   ├── legal-pages.test.ts
+│   │   ├── order-alarm.test.ts
+│   │   ├── order-receipt.test.ts
+│   │   ├── order-tracking.test.ts
+│   │   ├── otp-resend.test.ts
+│   │   ├── owner-launch-gate.test.ts
+│   │   ├── owner-password-flow.test.ts
+│   │   ├── public-share-url.test.ts
+│   │   ├── resident-launch.test.ts
+│   │   ├── service-row.test.ts
+│   │   └── splash-settings.test.ts
+│   ├── tsconfig.json
+│   ├── vite.config.ts
+│   └── vitest.config.ts
+├── package.json
+├── patches
+│   └── wouter@3.7.1.patch
+├── pnpm-lock.yaml
+├── pnpm-workspace.yaml
+├── render.yaml
+├── shared
+│   ├── _core
+│   │   └── errors.ts
+│   ├── branded-qr-config.ts
+│   ├── catalog-filter.ts
+│   ├── catalog-pricing.ts
+│   ├── catalog-search.ts
+│   ├── catalog.ts
+│   ├── category-availability.ts
+│   ├── commerce
+│   │   └── types.ts
+│   ├── const.ts
+│   ├── daily-discount.ts
+│   ├── delivery-address.ts
+│   ├── delivery-fee.ts
+│   ├── delivery-flow.ts
+│   ├── delivery-timer.ts
+│   ├── delivery.ts
+│   ├── electrical.ts
+│   ├── geo.ts
+│   ├── legal.ts
+│   ├── local-cart.ts
+│   ├── market-branding.ts
+│   ├── online-checkout.ts
+│   ├── order-completion.ts
+│   ├── order-flow.ts
+│   ├── owner-auth.ts
+│   ├── payment-flow.ts
+│   ├── phone.ts
+│   ├── plumbing.ts
+│   ├── product-card.ts
+│   ├── product-images.ts
+│   ├── rider.ts
+│   ├── splash-settings.ts
+│   ├── types.ts
+│   └── vehicle-services.ts
+└── structure.txt
+
+33 directories, 354 files

@@ -1,3 +1,4 @@
+import { serviceTogglesRouter } from "./routers/service-toggles";
 import { COOKIE_NAME } from "@shared/const";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
@@ -24,6 +25,7 @@ export const appRouter = router({
   commerce: commerceRouter,
   community: communityRouter,
   admin: adminRouter,
+  serviceToggles: serviceTogglesRouter,
   delivery: deliveryRouter,
   rider: riderRouter,
 

@@ -1,3 +1,4 @@
+import { ServiceTogglesPanel } from "@/components/admin/ServiceTogglesPanel";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { BrandMark } from "@/components/BrandMark";
 import { CatalogOriginLabel } from "@/components/CatalogOriginLabel";
@@ -108,7 +109,7 @@ export default function OperationsPortal() {
       delivery: <DeliveryTeamPanel />,
       payments: <><AdminDashboardReports section="payments" /><AdminCommercePanel parts={[2]} /></>,
       reports: <AdminDashboardReports section="reports" />,
-      settings: <><RiderSettingsPanel /><AdminCommercePanel parts={[0]} /><div className="mt-6"><AdminDashboardReports section="fee" /></div><AdminControlPanel parts={[3]} /><AdminAdvancedPanel parts={[1]} /><RoadmapReadinessPanel /></>,
+      settings: <><ServiceTogglesPanel /><RiderSettingsPanel /><AdminCommercePanel parts={[0]} /><div className="mt-6"><AdminDashboardReports section="fee" /></div><AdminControlPanel parts={[3]} /><AdminAdvancedPanel parts={[1]} /><RoadmapReadinessPanel /></>,
     };
     return <AdminShell tab={adminTab} onTab={setAdminTab} badges={{ orders: openOrders, customers: dashboard.data?.pendingResidents || 0 }} userName={OWNER_DISPLAY_NAME}>{pages[adminTab]}</AdminShell>;
   }
