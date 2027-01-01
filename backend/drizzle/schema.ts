@@ -11,6 +11,7 @@ export { ORDER_STATUSES as orderStatuses, ORDER_ITEM_STATUSES as orderItemStatus
 import { ORDER_ITEM_STATUSES, ORDER_STATUSES } from "../../shared/order-flow";
 import { ACCOUNT_STATUSES, DELIVERY_STATUSES } from "../../shared/delivery-flow";
 import { VEHICLE_TYPES } from "../../shared/rider";
+import { DOC_TYPES, KYC_STATUSES } from "../../shared/shop-kyc";
 export { ACCOUNT_STATUSES as accountStatuses, DELIVERY_STATUSES as deliveryStatuses } from "../../shared/delivery-flow";
 export const paymentStatuses = ["pending", "paid", "failed", "refunded"] as const;
 export const paymentMethods = ["online_checkout", "upi_qr", "cash_on_delivery", "pay_after_delivery"] as const;
@@ -410,3 +411,55 @@ export const marketNotifications = mysqlTable("marketNotifications", {
   createdByUserId: int("createdByUserId"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
+
+/** One Shop Owner KYC application per account and per mobile number. Personal details are encrypted. */
+export const shopKycApplications = mysqlTable("shopKycApplications", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().unique(),
+  phone: varchar("phone", { length: 32 }).notNull().unique(),
+  status: mysqlEnum("status", KYC_STATUSES).default("mobile_verified").notNull(),
+  /** Encrypted JSON. */
+  ownerDetails: text("ownerDetails"),
+  /** JSON (needed to decide which documents apply). */
+  shopDetails: text("shopDetails"),
+  /** Encrypted JSON. */
+  bankDetails: text("bankDetails"),
+  consentVersion: varchar("consentVersion", { length: 16 }).notNull(),
+  consentAt: timestamp("consentAt").defaultNow().notNull(),
+  addressVerified: boolean("addressVerified").default(false).notNull(),
+  statusReason: varchar("statusReason", { length: 500 }),
+  shopId: int("shopId"),
+  submittedAt: timestamp("submittedAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+/** Every uploaded version is kept. Contents are encrypted and never served from /api/media. */
+export const shopKycDocuments = mysqlTable("shopKycDocuments", {
+  id: int("id").autoincrement().primaryKey(),
+  applicationId: int("applicationId").notNull(),
+  docType: mysqlEnum("docType", DOC_TYPES).notNull(),
+  fileName: varchar("fileName", { length: 160 }).notNull(),
+  mimeType: varchar("mimeType", { length: 64 }).notNull(),
+  sizeBytes: int("sizeBytes").notNull(),
+  data: mediumBlob("data").notNull(),
+  /** Encrypted. */
+  docNumber: varchar("docNumber", { length: 255 }),
+  expiryDate: varchar("expiryDate", { length: 10 }),
+  status: mysqlEnum("status", ["pending", "approved", "rejected", "reupload_required", "superseded"]).default("pending").notNull(),
+  rejectionReason: varchar("rejectionReason", { length: 500 }),
+  reviewedByUserId: int("reviewedByUserId"),
+  reviewedAt: timestamp("reviewedAt"),
+  lastReminderDays: int("lastReminderDays"),
+  uploadedAt: timestamp("uploadedAt").defaultNow().notNull(),
+}, table => [index("shopKycDocuments_application_idx").on(table.applicationId)]);
+
+/** Verification history: rows are only added. */
+export const shopKycEvents = mysqlTable("shopKycEvents", {
+  id: int("id").autoincrement().primaryKey(),
+  applicationId: int("applicationId").notNull(),
+  actorUserId: int("actorUserId"),
+  action: varchar("action", { length: 64 }).notNull(),
+  note: varchar("note", { length: 500 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, table => [index("shopKycEvents_application_idx").on(table.applicationId)]);

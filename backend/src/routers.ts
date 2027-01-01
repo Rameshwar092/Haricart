@@ -8,6 +8,7 @@ import { adminRouter } from "./routers/admin";
 import { communityRouter } from "./routers/community";
 import { deliveryRouter } from "./routers/delivery";
 import { riderRouter } from "./routers/rider";
+import { kycRouter } from "./routers/kyc";
 import { marketRouter } from "./routers/market";
 
 export const appRouter = router({
@@ -29,6 +30,7 @@ export const appRouter = router({
   serviceToggles: serviceTogglesRouter,
   delivery: deliveryRouter,
   rider: riderRouter,
+  kyc: kycRouter,
   market: marketRouter,
 
   // TODO: add feature routers here, e.g.

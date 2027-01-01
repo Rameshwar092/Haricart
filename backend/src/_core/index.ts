@@ -7,6 +7,8 @@ import { createServer } from "http";
 import net from "net";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { registerMediaRoutes } from "../storage";
+import { registerKycFileRoutes } from "../kyc-files";
+import { startKycExpiryJob } from "../kyc-service";
 import { startRiderDispatcher } from "../rider-dispatch";
 import { startMarketScheduler } from "../market-service";
 import { appRouter } from "../routers";
@@ -90,6 +92,8 @@ async function startServer() {
 
   // Product photos saved in the database.
   registerMediaRoutes(app);
+  // Private KYC documents (admin only).
+  registerKycFileRoutes(app);
   // Old login links shared from the previous hosting: just open the shop.
   app.get(["/api/oauth/callback", "/manus-oauth/callback"], (_req, res) => res.redirect(302, "/"));
 
@@ -148,6 +152,7 @@ async function startServer() {
 
   // Automatic rider assignment: expire unanswered offers and retry orders that still need a rider.
   startRiderDispatcher();
+  startKycExpiryJob();
   // Opens and closes the market on schedule and notifies customers.
   startMarketScheduler();
   server.listen(port, () => {
