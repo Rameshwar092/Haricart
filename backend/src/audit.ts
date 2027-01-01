@@ -23,7 +23,10 @@ export type AuditAction =
   | "delivery_otp_failed"
   | "market_turned_on"
   | "market_turned_off"
-  | "market_mode_changed";
+  | "market_mode_changed"
+  | "kyc_viewed"
+  | "kyc_document_opened"
+  | "kyc_decision";
 
 type RequestLike = { ip?: string; headers?: Record<string, string | string[] | undefined> } | undefined;
 

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { appSettings, auditLogs, carts, deliveryLocations, deliveryPartners, catalogProducts, communityInvites, exchangeRequests, notifications, orderItems, orders, payments, residentProfiles, shops, users, vehicleServiceRequests } from "../../drizzle/schema";
 import { hashOwnerId, verifyOwnerSecretId } from "@shared/owner-auth";
 import { getDb, getResidentProfileByUserId, getUserByOpenId, getVerifiedResidentProfile, upsertUser } from "../db";
-import { getCustomerCart, isMarketOpen } from "./commerce";
+import { getCustomerCart, isMarketOpen, offlineShopIds } from "./commerce";
 import { publicProcedure, protectedProcedure, router } from "../_core/trpc";
 import { getSessionCookieOptions } from "../_core/cookies";
 import { sdk } from "../_core/sdk";
@@ -823,6 +823,7 @@ export const communityRouter = router({
       const [shop] = await db.select().from(shops).where(eq(shops.status, "active")).limit(1);
       const shopId = shopIds[0] || shop?.id;
       if (!shopId) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "No active shop is ready to accept orders." });
+      if ((await offlineShopIds()).includes(shopId)) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "This shop is not taking orders right now." });
       const orderNumber = `SM-${Date.now().toString(36).toUpperCase()}-${ctx.user.id}`;
       const subtotal = cart.subtotal.amount;
       // Delivery fee is worked out here on the server (slabs + first order free), never trusted from the phone.

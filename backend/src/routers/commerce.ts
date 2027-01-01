@@ -9,7 +9,7 @@
 
 import { getServiceArea } from "../rider-settings";
 import { serviceAreaConfigured } from "@shared/rider";
-import { and, desc, eq, gt, inArray } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, notInArray } from "drizzle-orm";
 import { computeDeliveryFee, freeDeliveryFrom } from "@shared/delivery-fee";
 import { getDeliveryFeeRule, isFirstOrder } from "../delivery-fee-settings";
 import { parseProductImages } from "@shared/product-images";
@@ -25,7 +25,7 @@ import {
 } from "../_core/shopify";
 import type { CartLineInput, CartLineUpdate } from "../_core/shopify";
 import { getMarketState } from "../market-service";
-import { appSettings, cartItems, carts, catalogProducts } from "../../drizzle/schema";
+import { appSettings, cartItems, carts, catalogProducts, shops } from "../../drizzle/schema";
 import type { Cart, Product } from "@shared/commerce/types";
 import { getDb, getVerifiedResidentProfile } from "../db";
 import { protectedProcedure, publicProcedure, router } from "../_core/trpc";
@@ -41,6 +41,14 @@ export function isMarketOpenValue(settingValue: string | null | undefined) {
 /** Open or closed right now: 7 AM – 10 PM schedule, manual ON/OFF, or 24×7 mode. */
 export async function isMarketOpen() {
   return (await getMarketState()).isOpen;
+}
+
+/** Shops that are paused or suspended: their products are not sold. */
+export async function offlineShopIds(): Promise<number[]> {
+  const db = await getDb();
+  if (!db) return [];
+  const rows = await db.select({ id: shops.id, status: shops.status }).from(shops).where(eq(shops.status, "paused"));
+  return rows.filter(row => row.status === "paused").map(row => row.id);
 }
 
 export function isPublishedLocalCatalogProduct(product: typeof catalogProducts.$inferSelect) {
@@ -126,10 +134,11 @@ async function getLocalProductsForLines(lines: CartLineInput[]) {
   const [availabilitySetting] = await db.select({ value: appSettings.settingValue }).from(appSettings).where(eq(appSettings.settingKey, AVAILABILITY_SETTING_KEY)).limit(1);
   const availabilitySettings = parseCategoryAvailability(availabilitySetting?.value);
   const byId = new Map(products.map(product => [product.id, product]));
+  const offline = await offlineShopIds();
   return lines.map(line => {
     const productId = parseLocalId(line.variantId, "local:");
     const product = productId ? byId.get(productId) : undefined;
-    if (!product || !isPublishedLocalCatalogProduct(product)) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "This local product is no longer available." });
+    if (!product || !isPublishedLocalCatalogProduct(product) || offline.includes(product.shopId)) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "This local product is no longer available." });
     const productCategory = getProductAvailabilityCategory(product.name, product.description, product.categoryId ? [String(product.categoryId)] : []);
     if (!isCategoryAvailable(availabilitySettings, productCategory)) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "This product is not available at this time. Please check the category timing later." });
     if (line.quantity > product.stockQuantity) throw new TRPCError({ code: "BAD_REQUEST", message: `${product.name} has only ${product.stockQuantity} in stock.` });
@@ -293,8 +302,9 @@ export const commerceRouter = router({
         const options = input ?? {};
         const db = await getDb();
         if (!db) return [];
+        const offline = await offlineShopIds();
         const localRows = await db.select().from(catalogProducts)
-          .where(and(eq(catalogProducts.isAvailable, true), gt(catalogProducts.stockQuantity, 0)))
+          .where(and(eq(catalogProducts.isAvailable, true), gt(catalogProducts.stockQuantity, 0), offline.length ? notInArray(catalogProducts.shopId, offline) : undefined))
           .orderBy(desc(catalogProducts.updatedAt))
           .limit(options.first ?? 24);
         return selectCustomerLocalCatalogProducts(localRows, options.first ?? 24);
@@ -305,7 +315,7 @@ export const commerceRouter = router({
         const db = await getDb();
         if (!db) throw new TRPCError({ code: "NOT_FOUND", message: "Product not found in the HariCart local catalog." });
         const [localProduct] = await db.select().from(catalogProducts).where(eq(catalogProducts.handle, input.handle)).limit(1);
-        if (localProduct && isPublishedLocalCatalogProduct(localProduct)) return normalizeLocalCatalogProduct(localProduct);
+        if (localProduct && isPublishedLocalCatalogProduct(localProduct) && !(await offlineShopIds()).includes(localProduct.shopId)) return normalizeLocalCatalogProduct(localProduct);
         throw new TRPCError({ code: "NOT_FOUND", message: "Product not found in the HariCart local catalog." });
       }),
   }),

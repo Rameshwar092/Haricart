@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { DeliveryTeamPanel } from "@/components/admin/DeliveryTeamPanel";
 import { RiderSettingsPanel, RiderStatsTiles } from "@/components/admin/RiderManagement";
 import { AdminReportsPanel as AdminDashboardReports, ShopSalesReportPanel } from "@/components/admin/ReportsPanel";
+import { ShopKycPanel } from "@/components/admin/ShopKycPanel";
 import { AdminShell, readAdminTab, type AdminTab } from "@/components/admin/AdminShell";
 import { ProductPhotoPicker } from "@/components/ProductPhotoPicker";
 import { parseProductImages } from "@shared/product-images";
@@ -104,7 +105,7 @@ export default function OperationsPortal() {
     const pages: Record<AdminTab, React.ReactNode> = {
       dashboard: <>{kind === "admin" && <MarketControlPanel />}<AdminDashboardReports section="dashboard" /><div className="mt-6 rounded-[1.5rem] border bg-card p-5"><p className="mb-3 text-xs font-bold uppercase tracking-[.16em] text-emerald-700">Delivery partners</p><RiderStatsTiles compact /></div><div className="mt-6"><AdminSnapshot dashboard={dashboard.data} people={users.data?.length || 0} announcement={announcement} setAnnouncement={setAnnouncement} onSend={() => broadcast.mutate({ title: "HariCart update", body: announcement, audience: "all" })} sending={broadcast.isPending} /></div></>,
       customers: <><AdminControlPanel parts={[0]} /><AdminInvitePanel />{serviceHistorySection}</>,
-      shopkeepers: <><AdminCommercePanel parts={[1]} /><AdminAdvancedPanel parts={[2]} /></>,
+      shopkeepers: <><ShopKycPanel /><AdminCommercePanel parts={[1]} /><AdminAdvancedPanel parts={[2]} /></>,
       products: <>{productsSection}<AdminControlPanel parts={[2]} /><AdminAdvancedPanel parts={[0]} /></>,
       orders: <>{metricsSection}{orderQueueSection}{kind === "admin" && selectedOrderId && <AdminOrderDetails details={selectedOrder.data} loading={selectedOrder.isLoading} onClose={() => setSelectedOrderId(null)} />}{exchangeSection}</>,
       delivery: <DeliveryTeamPanel />,
@@ -119,6 +120,7 @@ export default function OperationsPortal() {
     <header className="border-b bg-card"><div className="container flex h-20 items-center justify-between"><Link href="/"><BrandMark /></Link><div className="flex items-center gap-2"><NotificationBell /><Link href="/"><Button variant="outline" size="sm" className="rounded-full">Storefront</Button></Link></div></div></header>
     <main className="container py-10">
       <section className="mb-8 flex flex-col gap-4 border-b pb-7 md:flex-row md:items-end md:justify-between"><div><p className="text-xs font-bold uppercase tracking-[.17em] text-primary">{portalCopy[kind].label}</p><h1 className="mt-2 font-editorial text-4xl font-semibold tracking-tight">{portalCopy[kind].title}</h1><p className="mt-3 max-w-xl leading-7 text-muted-foreground">{portalCopy[kind].intro}</p></div><div className="rounded-2xl bg-primary px-4 py-3 text-sm text-primary-foreground"><b>{user?.name || "Signed in"}</b><span className="mx-2 opacity-60">·</span>{user?.role}</div></section>
+      {kind === "shop_owner" && <Link href="/shop/register" className="mb-6 block rounded-2xl border bg-card p-4 text-sm font-semibold text-primary">Shop KYC: status, documents and renewals →</Link>}
       {kind === "shop_owner" && serviceHistorySection}
       {kind === "shop_owner" && <ShopSalesReportPanel />}
       {kind === "shop_owner" && productsSection}
@@ -129,7 +131,7 @@ export default function OperationsPortal() {
   </div>;
 }
 
-function ProtectedWorkspace({ kind }: { kind: PortalKind }) { return <div className="min-h-screen bg-[#f7f4eb]"><header className="border-b bg-card"><div className="container flex h-20 items-center justify-between"><Link href="/"><BrandMark /></Link><Link href="/"><Button variant="outline" size="sm" className="rounded-full">Storefront</Button></Link></div></header><main className="container grid min-h-[500px] place-items-center py-10"><div className="max-w-md rounded-[1.75rem] border border-dashed bg-card p-8 text-center"><span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-accent text-primary"><LockKeyhole className="h-6 w-6" /></span><h1 className="mt-5 font-editorial text-3xl font-semibold">This workspace is role protected.</h1><p className="mt-3 leading-7 text-muted-foreground">Only approved {portalCopy[kind].label.toLowerCase()} accounts can access this operational data.</p><Link href="/"><Button className="mt-6 rounded-full">Return to storefront</Button></Link></div></main></div>; }
+function ProtectedWorkspace({ kind }: { kind: PortalKind }) { return <div className="min-h-screen bg-[#f7f4eb]"><header className="border-b bg-card"><div className="container flex h-20 items-center justify-between"><Link href="/"><BrandMark /></Link><Link href="/"><Button variant="outline" size="sm" className="rounded-full">Storefront</Button></Link></div></header><main className="container grid min-h-[500px] place-items-center py-10"><div className="max-w-md rounded-[1.75rem] border border-dashed bg-card p-8 text-center"><span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-accent text-primary"><LockKeyhole className="h-6 w-6" /></span><h1 className="mt-5 font-editorial text-3xl font-semibold">This workspace is role protected.</h1><p className="mt-3 leading-7 text-muted-foreground">Only approved {portalCopy[kind].label.toLowerCase()} accounts can access this operational data.</p><Link href="/"><Button className="mt-6 rounded-full">Return to storefront</Button></Link>{kind === "shop_owner" && <Link href="/shop/register" className="mt-4 block text-sm font-semibold text-primary underline">New shop? Register and verify your shop</Link>}</div></main></div>; }
 
 function ProductCreator({ shops, isAdmin, creating, onCreate }: { shops: Shop[]; isAdmin: boolean; creating: boolean; onCreate: (payload: ProductPayload) => void }) {
   const [name, setName] = useState("");
