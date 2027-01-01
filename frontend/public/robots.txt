@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /api/kyc/
+
+Sitemap: https://haricartx.com/sitemap.xml

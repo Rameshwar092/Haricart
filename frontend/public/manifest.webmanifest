@@ -1,7 +1,7 @@
 {
-  "name": "HariCart — GreenGate Residences",
-  "short_name": "HariCart",
-  "description": "Fresh society groceries for verified GreenGate Residences members.",
+  "name": "HariCartX",
+  "short_name": "HariCartX",
+  "description": "HariCartX is an online grocery store in Lucknow. Order fresh vegetables, fruits and daily essentials online for home delivery.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

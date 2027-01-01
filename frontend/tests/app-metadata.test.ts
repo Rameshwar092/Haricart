@@ -17,7 +17,7 @@ describe("HariCart home-screen identity", () => {
     };
 
     expect(manifest.name).toContain("HariCart");
-    expect(manifest.short_name).toBe("HariCart");
+    expect(manifest.short_name).toBe("HariCartX");
     expect(manifest.display).toBe("standalone");
     expect(manifest.theme_color).toBe("#214d35");
     expect(manifest.icons).toEqual(expect.arrayContaining([
@@ -34,11 +34,11 @@ describe("HariCart home-screen identity", () => {
     const iconPath = "/brand/apple-touch-icon.png";
 
     expect(indexHtml).toContain('rel="manifest" href="/manifest.webmanifest"');
-    expect(indexHtml).toContain('rel="icon" type="image/svg+xml" href="/brand/haricart-logo.svg"');
+    expect(indexHtml).toContain('rel="icon" type="image/png" sizes="96x96" href="/brand/favicon-96.png"');
     expect(indexHtml).toContain(`rel="apple-touch-icon" href="${iconPath}"`);
-    expect(indexHtml).toContain('name="application-name" content="HariCart"');
-    expect(indexHtml).toContain('name="mobile-web-app-title" content="HariCart"');
-    expect(indexHtml).toContain('name="apple-mobile-web-app-title" content="HariCart"');
+    expect(indexHtml).toContain('name="application-name" content="HariCartX"');
+    expect(indexHtml).toContain('name="mobile-web-app-title" content="HariCartX"');
+    expect(indexHtml).toContain('name="apple-mobile-web-app-title" content="HariCartX"');
     expect(indexHtml).not.toMatch(/manus/i);
   });
 });
