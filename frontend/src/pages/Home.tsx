@@ -1,4 +1,5 @@
 import { PhoneLogin } from "@/components/PhoneLogin";
+import { SeoIntro } from "@/components/SeoIntro";
 import { describeDeliveryFeeRule } from "@shared/delivery-fee";
 import { RiderLogo } from "@/components/RiderLogo";
 import { MarketStatusBanner } from "@/components/MarketStatusBanner";
@@ -342,7 +343,7 @@ function FitnessContact({ embedded = false, circle = false, open: controlledOpen
 }
 
 function ResidentLaunchGate({ authLoading, verificationProps }: { authLoading: boolean; authenticated: boolean; verificationProps: Parameters<typeof ResidentVerification>[0] }) {
-  return <PhoneLogin authLoading={authLoading} {...verificationProps} />;
+  return <><PhoneLogin authLoading={authLoading} {...verificationProps} /><SeoIntro /></>;
 }
 
 function OwnerLaunchGate({ onUnlock }: { onUnlock: () => void }) {

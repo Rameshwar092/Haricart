@@ -1,6 +1,7 @@
 import express, { type Express } from "express";
 import fs from "fs";
 import path from "path";
+import { applySeo } from "./seo";
 
 /**
  * Serve the built frontend (frontend/dist) from this server, if it exists.
@@ -25,6 +26,8 @@ export function serveFrontend(app: Express) {
 
   const indexHtml = path.resolve(distPath, "index.html");
 
+  const template = fs.readFileSync(indexHtml, "utf8");
+
   // Files in /assets have a content hash in their name, so browsers may cache
   // them for a year. index.html must always be re-checked so new releases show up.
   app.use(
@@ -47,7 +50,9 @@ export function serveFrontend(app: Express) {
   app.get("*", (req, res, next) => {
     if (req.path.startsWith("/api/")) return next();
     res.setHeader("Cache-Control", "no-cache");
-    res.sendFile(indexHtml);
+    const page = applySeo(template, req.path);
+    if (!page.index) res.setHeader("X-Robots-Tag", "noindex");
+    res.type("html").send(page.html);
   });
   return true;
 }
