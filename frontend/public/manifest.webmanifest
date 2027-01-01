@@ -1,7 +1,7 @@
 {
   "name": "HariCartX",
   "short_name": "HariCartX",
-  "description": "HariCartX is an online grocery store in Lucknow. Order fresh vegetables, fruits and daily essentials online for home delivery.",
+  "description": "HariCartX delivers fresh vegetables, fruits and daily essentials to GreenGate Residences in Lucknow. Wider Lucknow delivery is coming later.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
