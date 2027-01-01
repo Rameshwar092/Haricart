@@ -20,7 +20,10 @@ export type AuditAction =
   | "rider_duty_changed"
   | "rider_settings_changed"
   | "delivery_offer_rejected"
-  | "delivery_otp_failed";
+  | "delivery_otp_failed"
+  | "market_turned_on"
+  | "market_turned_off"
+  | "market_mode_changed";
 
 type RequestLike = { ip?: string; headers?: Record<string, string | string[] | undefined> } | undefined;
 

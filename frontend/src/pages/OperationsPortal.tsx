@@ -1,3 +1,4 @@
+import { MarketControlPanel } from "@/components/admin/MarketControlPanel";
 import { ServiceTogglesPanel } from "@/components/admin/ServiceTogglesPanel";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { BrandMark } from "@/components/BrandMark";
@@ -101,7 +102,7 @@ export default function OperationsPortal() {
   if (kind === "admin") {
     const openOrders = (orders.data || []).filter(order => order.status !== "delivered" && order.status !== "cancelled").length;
     const pages: Record<AdminTab, React.ReactNode> = {
-      dashboard: <><AdminDashboardReports section="dashboard" /><div className="mt-6 rounded-[1.5rem] border bg-card p-5"><p className="mb-3 text-xs font-bold uppercase tracking-[.16em] text-emerald-700">Delivery partners</p><RiderStatsTiles compact /></div><div className="mt-6"><AdminSnapshot dashboard={dashboard.data} people={users.data?.length || 0} announcement={announcement} setAnnouncement={setAnnouncement} onSend={() => broadcast.mutate({ title: "HariCart update", body: announcement, audience: "all" })} sending={broadcast.isPending} /></div></>,
+      dashboard: <>{kind === "admin" && <MarketControlPanel />}<AdminDashboardReports section="dashboard" /><div className="mt-6 rounded-[1.5rem] border bg-card p-5"><p className="mb-3 text-xs font-bold uppercase tracking-[.16em] text-emerald-700">Delivery partners</p><RiderStatsTiles compact /></div><div className="mt-6"><AdminSnapshot dashboard={dashboard.data} people={users.data?.length || 0} announcement={announcement} setAnnouncement={setAnnouncement} onSend={() => broadcast.mutate({ title: "HariCart update", body: announcement, audience: "all" })} sending={broadcast.isPending} /></div></>,
       customers: <><AdminControlPanel parts={[0]} /><AdminInvitePanel />{serviceHistorySection}</>,
       shopkeepers: <><AdminCommercePanel parts={[1]} /><AdminAdvancedPanel parts={[2]} /></>,
       products: <>{productsSection}<AdminControlPanel parts={[2]} /><AdminAdvancedPanel parts={[0]} /></>,
@@ -243,22 +244,15 @@ function AdminControlPanel({ parts }: { parts?: number[] } = {}) {
 function AdminCommercePanel({ parts }: { parts?: number[] } = {}) {
   const showPart = (index: number) => !parts || parts.includes(index);
   const utils = trpc.useUtils();
-  const market = trpc.admin.operations.market.useQuery();
   const shops = trpc.admin.operations.shops.useQuery();
   const payments = trpc.admin.operations.payments.useQuery();
-  const setMarket = trpc.admin.operations.setMarket.useMutation({ onSuccess: result => { market.refetch(); toast.success(result.isOpen ? "Market is now open" : "Market is now closed"); }, onError: error => toast.error(error.message) });
   const saveShop = trpc.admin.operations.saveShop.useMutation({ onSuccess: () => { shops.refetch(); toast.success("Shop saved"); }, onError: error => toast.error(error.message) });
   const deleteShop = trpc.admin.operations.deleteShop.useMutation({ onSuccess: () => { shops.refetch(); toast.success("Shop deleted"); }, onError: error => toast.error(error.message) });
   const updatePayment = trpc.admin.operations.updatePayment.useMutation({ onSuccess: () => { payments.refetch(); utils.admin.operations.orders.invalidate(); toast.success("Payment record updated"); }, onError: error => toast.error(error.message) });
   const [shopName, setShopName] = useState("");
   const [shopRate, setShopRate] = useState("12.50");
-  const isOpen = market.data?.isOpen ?? true;
   return <section className={parts ? (parts.length > 1 ? "mt-6 grid gap-6 lg:grid-cols-2" : "mt-6 grid gap-6") : "mt-6 grid gap-6 xl:grid-cols-3"}>
-    {showPart(0) && (<div className="rounded-[1.5rem] border bg-card p-6">
-      <div className="flex items-start justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-[.16em] text-primary">Store availability</p><h2 className="mt-1 font-editorial text-2xl font-semibold">Market {isOpen ? "ON" : "OFF"}</h2></div><span className={`grid h-11 w-11 place-items-center rounded-full ${isOpen ? "bg-primary/10 text-primary" : "bg-amber-100 text-amber-700"}`}><Power className="h-5 w-5" /></span></div>
-      <p className="mt-3 text-sm leading-6 text-muted-foreground">Turn new ordering on or off for every resident. Existing orders and operational records stay unchanged.</p>
-      <Button className="mt-5 w-full rounded-full" variant={isOpen ? "outline" : "default"} disabled={setMarket.isPending} onClick={() => setMarket.mutate({ isOpen: !isOpen })}>{setMarket.isPending ? "Updating…" : isOpen ? "Turn market off" : "Turn market on"}</Button>
-    </div>)}
+    {showPart(0) && <MarketControlPanel />}
     {showPart(1) && (<div className="rounded-[1.5rem] border bg-card p-6">
       <div className="flex items-center gap-2"><span className="grid h-9 w-9 place-items-center rounded-full bg-primary/10 text-primary"><Store className="h-4 w-4" /></span><div><p className="text-xs font-bold uppercase tracking-[.14em] text-primary">Shop management</p><h2 className="mt-1 font-editorial text-2xl font-semibold">Shops</h2></div></div>
       <form className="mt-4 flex gap-2" onSubmit={event => { event.preventDefault(); if (!shopName.trim()) return; saveShop.mutate({ name: shopName.trim(), commissionRate: shopRate, status: "active" }); setShopName(""); }}><input required value={shopName} onChange={event => setShopName(event.target.value)} placeholder="Shop name" className="min-w-0 flex-1 rounded-xl border bg-background px-3 py-2 text-sm" /><input required value={shopRate} onChange={event => setShopRate(event.target.value)} aria-label="Commission rate" className="w-20 rounded-xl border bg-background px-2 py-2 text-sm" /><Button type="submit" size="sm" className="rounded-full" disabled={saveShop.isPending}>Add</Button></form>
