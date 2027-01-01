@@ -1,4 +1,5 @@
 import { startLogin } from "@/const";
+import { PUSH_TOKEN_STORAGE_KEY } from "@/lib/push";
 import { trpc } from "@/lib/trpc";
 import { TRPCClientError } from "@trpc/client";
 import { useCallback, useEffect, useMemo } from "react";
@@ -24,6 +25,12 @@ export function useAuth(options?: UseAuthOptions) {
   });
 
   const logout = useCallback(async () => {
+    // Stop this device getting the signed-out customer's alerts. Never blocks logout.
+    const pushToken = localStorage.getItem(PUSH_TOKEN_STORAGE_KEY);
+    if (pushToken) {
+      await utils.client.market.unregisterDevice.mutate({ token: pushToken }).catch(() => undefined);
+      localStorage.removeItem(PUSH_TOKEN_STORAGE_KEY);
+    }
     try {
       await logoutMutation.mutateAsync();
     } catch (error: unknown) {

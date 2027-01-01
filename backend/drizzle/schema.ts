@@ -383,3 +383,30 @@ export const deliveryOffers = mysqlTable("deliveryOffers", {
   expiresAt: timestamp("expiresAt").notNull(),
   respondedAt: timestamp("respondedAt"),
 }, table => ({ orderStatusIdx: index("deliveryOffers_order_status_idx").on(table.orderId, table.status), riderStatusIdx: index("deliveryOffers_rider_status_idx").on(table.riderUserId, table.status) }));
+/** Browsers that allowed push notifications (Firebase Cloud Messaging tokens). */
+export const deviceTokens = mysqlTable("deviceTokens", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull(),
+  token: text("token").notNull(),
+  /** SHA-256 of the token: tokens are too long for a unique index. */
+  tokenHash: varchar("tokenHash", { length: 64 }).notNull().unique(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [index("deviceTokens_userId_idx").on(table.userId)]);
+
+/** History of "market open" / "market closed" notifications. */
+export const marketNotifications = mysqlTable("marketNotifications", {
+  id: int("id").autoincrement().primaryKey(),
+  event: mysqlEnum("event", ["open", "closed"]).notNull(),
+  trigger: mysqlEnum("triggeredBy", ["schedule", "manual"]).notNull(),
+  title: varchar("title", { length: 160 }).notNull(),
+  body: text("body").notNull(),
+  status: mysqlEnum("status", ["sending", "sent", "partial", "failed", "not_configured"]).notNull(),
+  recipientCount: int("recipientCount").default(0).notNull(),
+  deviceCount: int("deviceCount").default(0).notNull(),
+  sentCount: int("sentCount").default(0).notNull(),
+  failedCount: int("failedCount").default(0).notNull(),
+  error: varchar("error", { length: 255 }),
+  createdByUserId: int("createdByUserId"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});

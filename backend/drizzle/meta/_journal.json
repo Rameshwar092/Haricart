@@ -127,6 +127,13 @@
       "when": 1797667564032,
       "tag": "0017_rider_module",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "5",
+      "when": 1798781417334,
+      "tag": "0018_market_notifications",
+      "breakpoints": true
     }
   ]
 }

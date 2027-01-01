@@ -8,6 +8,7 @@ import { adminRouter } from "./routers/admin";
 import { communityRouter } from "./routers/community";
 import { deliveryRouter } from "./routers/delivery";
 import { riderRouter } from "./routers/rider";
+import { marketRouter } from "./routers/market";
 
 export const appRouter = router({
     // if you need to use socket.io, read and register route in server/_core/index.ts, all api should start with '/api/' so that the gateway can route correctly
@@ -28,6 +29,7 @@ export const appRouter = router({
   serviceToggles: serviceTogglesRouter,
   delivery: deliveryRouter,
   rider: riderRouter,
+  market: marketRouter,
 
   // TODO: add feature routers here, e.g.
   // todo: router({

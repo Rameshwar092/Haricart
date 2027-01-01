@@ -24,6 +24,7 @@ import {
   updateCartLines,
 } from "../_core/shopify";
 import type { CartLineInput, CartLineUpdate } from "../_core/shopify";
+import { getMarketState } from "../market-service";
 import { appSettings, cartItems, carts, catalogProducts } from "../../drizzle/schema";
 import type { Cart, Product } from "@shared/commerce/types";
 import { getDb, getVerifiedResidentProfile } from "../db";
@@ -37,11 +38,9 @@ export function isMarketOpenValue(settingValue: string | null | undefined) {
   return settingValue !== "off";
 }
 
+/** Open or closed right now: 7 AM – 10 PM schedule, manual ON/OFF, or 24×7 mode. */
 export async function isMarketOpen() {
-  const db = await getDb();
-  if (!db) return true;
-  const [setting] = await db.select({ value: appSettings.settingValue }).from(appSettings).where(eq(appSettings.settingKey, "market_status")).limit(1);
-  return isMarketOpenValue(setting?.value);
+  return (await getMarketState()).isOpen;
 }
 
 export function isPublishedLocalCatalogProduct(product: typeof catalogProducts.$inferSelect) {
